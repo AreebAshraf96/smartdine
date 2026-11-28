@@ -14,7 +14,18 @@ type Payment = {
   tip_amount: number;
   total_amount: number;
   created_at: string;
+  table_number: string | null;
+  special_instructions: string | null;
+  items: {
+    item_name: string;
+    quantity: number;
+    unit_price: number;
+    special_instructions: string | null;
+  }[];
 };
+
+const formatPkr = (amount: number) =>
+  `PKR ${Number(amount).toLocaleString("en-PK")}`;
 
 export default function StaffPayments() {
   const [payments, setPayments] = useState<Payment[]>([]);
@@ -153,6 +164,7 @@ export default function StaffPayments() {
         >
           <div className="flex items-center justify-between">
             <h3 className="font-bold">
+              {payment.table_number && `Table ${payment.table_number} · `}
               Order #{payment.order_id.slice(0, 8)}
             </h3>
 
@@ -164,6 +176,34 @@ export default function StaffPayments() {
           <p className="text-xs text-gray-500">
             {new Date(payment.created_at).toLocaleString()}
           </p>
+
+          {payment.items.length > 0 && (
+            <ul className="space-y-1 rounded-lg bg-gray-50 p-3 text-sm">
+              {payment.items.map((item, index) => (
+                <li key={index}>
+                  <div className="flex justify-between gap-3">
+                    <span>
+                      <span className="font-semibold">{item.quantity}×</span>{" "}
+                      {item.item_name}
+                    </span>
+                    <span>{formatPkr(item.quantity * item.unit_price)}</span>
+                  </div>
+                  {item.special_instructions && (
+                    <p className="text-xs text-gray-500">
+                      Note: {item.special_instructions}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {payment.special_instructions && (
+            <p className="text-sm text-gray-600">
+              <span className="font-semibold">Order note:</span>{" "}
+              {payment.special_instructions}
+            </p>
+          )}
 
           <div className="space-y-1 text-sm">
             <div className="flex justify-between">

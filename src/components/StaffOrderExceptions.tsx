@@ -60,6 +60,7 @@ export default function StaffOrderExceptions() {
 
   return <section className="space-y-4">
     <h2 className="text-xl font-semibold">Refunds and cancellations</h2>
+    <p className="text-sm text-gray-600">Your 40 most recent orders, so you can pick one to refund or cancel. Search by full order ID to find an older order.</p>
     <form className="flex flex-wrap gap-2" onSubmit={event => {
       event.preventDefault();
       setError("");
