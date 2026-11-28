@@ -6,6 +6,8 @@ QR-based restaurant ordering with customer checkout, an owner dashboard, and man
 
 ## Project status
 
+**Full status, remaining work and next steps: see [STATUS.md](STATUS.md).**
+
 - QR ordering, cash approval, and kitchen tracking have been tested locally from Table 1 through service.
 - Staff can generate table QR codes, manage tables, view seven-day receipt archives, handle cancellations and full refunds, and record end-of-day reconciliation.
 - Customers can download a printable receipt from the order tracker. Owners can review and export sales and payment reports.
