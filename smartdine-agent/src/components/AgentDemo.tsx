@@ -8,6 +8,8 @@ import {
   type FormEvent,
 } from "react";
 
+import ThemeToggle from "./ThemeToggle";
+
 type Message = {
   role: "customer" | "agent";
   text: string;
@@ -165,21 +167,34 @@ export default function AgentDemo() {
         margin: "2rem auto",
         padding: 16,
         fontFamily: "system-ui, sans-serif",
-        color: "#111827",
+        color: "var(--fg)",
       }}
     >
       <header style={{ marginBottom: 20 }}>
-        <h1 style={{ fontSize: 26, fontWeight: 800 }}>
-          SmartDine AI Agent
-        </h1>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            gap: 12,
+          }}
+        >
+          <div>
+            <h1 style={{ fontSize: 26, fontWeight: 800, margin: "0 0 4px" }}>
+              SmartDine AI Agent
+            </h1>
 
-        <p style={{ color: "#6b7280", fontSize: 14 }}>
-          Home Restaurant AI Assistant
-        </p>
+            <p style={{ color: "var(--muted)", fontSize: 14, margin: 0 }}>
+              Home Restaurant AI Assistant
+            </p>
+          </div>
+
+          <ThemeToggle />
+        </div>
 
         <p
           style={{
-            background: "#f0fdf4",
+            background: "var(--notice-bg)",
             padding: 12,
             borderRadius: 10,
             fontSize: 13,
@@ -198,8 +213,8 @@ export default function AgentDemo() {
           overflowY: "auto",
           padding: 16,
           borderRadius: 14,
-          border: "1px solid #e5e7eb",
-          background: "#fafafa",
+          border: "1px solid var(--border)",
+          background: "var(--surface)",
           display: "flex",
           flexDirection: "column",
           gap: 12,
@@ -216,10 +231,10 @@ export default function AgentDemo() {
                   : "flex-start",
               background:
                 message.role === "customer"
-                  ? "#dcfce7"
-                  : "#ffffff",
-              border: "1px solid #e5e7eb",
-              color: "#111827",
+                  ? "var(--bubble-customer)"
+                  : "var(--bubble-agent)",
+              border: "1px solid var(--border)",
+              color: "var(--fg)",
               padding: "12px 14px",
               borderRadius: 12,
               whiteSpace: "pre-wrap",
@@ -232,7 +247,7 @@ export default function AgentDemo() {
         ))}
 
         {busy && (
-          <p style={{ fontSize: 13, color: "#6b7280" }}>
+          <p style={{ fontSize: 13, color: "var(--muted)" }}>
             Assistant is replying...
           </p>
         )}
@@ -262,9 +277,11 @@ export default function AgentDemo() {
           style={{
             flex: 1,
             padding: 13,
-            border: "1px solid #d1d5db",
+            border: "1px solid var(--input-border)",
             borderRadius: 10,
             fontSize: 14,
+            background: "var(--input-bg)",
+            color: "var(--fg)",
           }}
         />
 
@@ -275,8 +292,8 @@ export default function AgentDemo() {
           }
           style={{
             padding: "0 22px",
-            background: "#111827",
-            color: "#ffffff",
+            background: "var(--button-bg)",
+            color: "var(--button-fg)",
             border: "none",
             borderRadius: 10,
             fontWeight: 600,
@@ -298,12 +315,12 @@ export default function AgentDemo() {
           disabled={busy || !customerRef}
           style={{
             padding: "8px 14px",
-            background: "#f3f4f6",
-            border: "1px solid #d1d5db",
+            background: "var(--button-secondary-bg)",
+            border: "1px solid var(--input-border)",
             borderRadius: 8,
             fontSize: 12,
             fontWeight: 500,
-            color: "#374151",
+            color: "var(--button-secondary-fg)",
             cursor: "pointer",
           }}
         >
@@ -315,7 +332,7 @@ export default function AgentDemo() {
         style={{
           marginTop: 12,
           fontSize: 12,
-          color: "#6b7280",
+          color: "var(--muted)",
         }}
       >
         Gemini AI • Local testing • No WhatsApp

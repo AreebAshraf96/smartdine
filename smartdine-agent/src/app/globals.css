@@ -1,0 +1,50 @@
+/* Theme tokens. The active theme is set on <html data-theme> by the inline
+   script in layout.tsx (before first paint) and by ThemeToggle. */
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #fafafa;
+  --fg: #111827;
+  --muted: #6b7280;
+  --surface: #fafafa;
+  --border: #e5e7eb;
+  --input-bg: #ffffff;
+  --input-border: #d1d5db;
+  --bubble-agent: #ffffff;
+  --bubble-customer: #dcfce7;
+  --notice-bg: #f0fdf4;
+  --button-bg: #111827;
+  --button-fg: #ffffff;
+  --button-secondary-bg: #f3f4f6;
+  --button-secondary-fg: #374151;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1115;
+  --fg: #e5e7eb;
+  --muted: #9ca3af;
+  --surface: #161a20;
+  --border: #2a313b;
+  --input-bg: #161a20;
+  --input-border: #374151;
+  --bubble-agent: #1f242c;
+  --bubble-customer: #14532d;
+  --notice-bg: #0b2a1a;
+  --button-bg: #e5e7eb;
+  --button-fg: #111827;
+  --button-secondary-bg: #1f242c;
+  --button-secondary-fg: #d1d5db;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+/* Show the icon for the theme you would switch TO. */
+[data-theme="light"] .theme-icon-sun,
+[data-theme="dark"] .theme-icon-moon {
+  display: none;
+}
