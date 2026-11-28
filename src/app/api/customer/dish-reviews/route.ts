@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
-import { findOrderAtQr } from "@/lib/customerOrderAccess";
+import { findCustomerOrder } from "@/lib/customerOrderAccess";
 
 const UUID = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
 
@@ -19,7 +19,7 @@ export async function POST(request: Request) {
         !Array.isArray(reviews) || reviews.length === 0 || reviews.length > 30) {
       return NextResponse.json({ error: "Invalid reviews" }, { status: 400 });
     }
-    const order = await findOrderAtQr(orderId, qrId);
+    const order = await findCustomerOrder(request, orderId, qrId);
     if (!order) return NextResponse.json({ error: "Order not found for table" }, { status: 404 });
     if (order.status !== "served") return NextResponse.json({ error: "Review dishes after service" }, { status: 409 });
 

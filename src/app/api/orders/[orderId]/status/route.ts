@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { hasOrderAccess } from "@/lib/customerOrderAccess";
 import { authenticateStaff, roleCanTransition } from "@/lib/staffAuth";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
@@ -17,6 +18,12 @@ export async function GET(request: Request, { params }: Props) {
     const qrId = searchParams.get("qrId");
     if (!qrId || !uuidPattern.test(qrId)) {
       return NextResponse.json({error: "Valid table QR required"}, {status: 400});
+    }
+
+    // Same response as an unknown order, so a missing or wrong token does not
+    // reveal whether the order exists.
+    if (!(await hasOrderAccess(request, orderId))) {
+      return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
     const admin = getSupabaseAdmin();

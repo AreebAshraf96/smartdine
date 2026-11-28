@@ -1,5 +1,5 @@
 import { connection, NextResponse } from "next/server";
-import { findOrderAtQr } from "@/lib/customerOrderAccess";
+import { findCustomerOrder } from "@/lib/customerOrderAccess";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   try {
     const query = new URL(request.url).searchParams;
     const invoice = query.get("kind") === "invoice";
-    const order = await findOrderAtQr(query.get("orderId") ?? "", query.get("qrId") ?? "");
+    const order = await findCustomerOrder(request, query.get("orderId") ?? "", query.get("qrId") ?? "");
     if (!order) return NextResponse.json({ error: "Order not found for this table" }, { status: 404, headers });
 
     const { data: receipt, error } = await getSupabaseAdmin().from("order_receipts")

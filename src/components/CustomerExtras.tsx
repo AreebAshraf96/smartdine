@@ -2,9 +2,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ORDER_TOKEN_HEADER, ORDER_TOKEN_QUERY } from "@/lib/orderAccessToken";
 
 type Props = {
   orderId: string;
+  orderToken: string;
   qrId?: string;
   subtotal: number;
   served: boolean;
@@ -20,6 +22,7 @@ type PaymentInfo = {
 
 export default function CustomerExtras({
   orderId,
+  orderToken,
   qrId,
   subtotal,
   served,
@@ -47,6 +50,17 @@ export default function CustomerExtras({
   const format = (amount: number) =>
     `PKR ${amount.toLocaleString("en-PK")}`;
 
+  // Download links cannot send headers, so the token goes in the URL.
+  const receiptUrl = (kind: "receipt" | "invoice") => {
+    const params = new URLSearchParams({
+      orderId,
+      qrId: qrId ?? "",
+      [ORDER_TOKEN_QUERY]: orderToken,
+    });
+    if (kind === "invoice") params.set("kind", "invoice");
+    return `/api/customer/receipt?${params}`;
+  };
+
   const isPaid = payment?.status === "paid";
   const isWaitingCash =
     payment?.method === "pay_waiter" &&
@@ -66,6 +80,7 @@ export default function CustomerExtras({
       try {
         const response = await fetch(url, {
           cache: "no-store",
+          headers: { [ORDER_TOKEN_HEADER]: orderToken },
         });
 
         if (!response.ok) return;
@@ -90,7 +105,7 @@ export default function CustomerExtras({
       active = false;
       clearInterval(timer);
     };
-  }, [orderId, qrId]);
+  }, [orderId, orderToken, qrId]);
 
   async function choosePayment(
     method: "card" | "pay_waiter"
@@ -120,6 +135,7 @@ export default function CustomerExtras({
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            [ORDER_TOKEN_HEADER]: orderToken,
           },
           body: JSON.stringify({
             orderId,
@@ -169,6 +185,7 @@ export default function CustomerExtras({
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            [ORDER_TOKEN_HEADER]: orderToken,
           },
           body: JSON.stringify({
             orderId,
@@ -221,8 +238,8 @@ export default function CustomerExtras({
             </p>
             {qrId && (
               <div className="mt-3 flex flex-wrap gap-3 text-sm">
-                <a className="underline" href={`/api/customer/receipt?orderId=${encodeURIComponent(orderId)}&qrId=${encodeURIComponent(qrId)}`}>Download receipt</a>
-                <a className="underline" href={`/api/customer/receipt?kind=invoice&orderId=${encodeURIComponent(orderId)}&qrId=${encodeURIComponent(qrId)}`}>Download paid order invoice</a>
+                <a className="underline" href={receiptUrl("receipt")}>Download receipt</a>
+                <a className="underline" href={receiptUrl("invoice")}>Download paid order invoice</a>
               </div>
             )}
             {payment.method === "card" && (

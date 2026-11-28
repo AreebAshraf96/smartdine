@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import CallWaiter from "@/components/CallWaiter";
 import CustomerExtras from "@/components/CustomerExtras";
+import { ORDER_TOKEN_HEADER } from "@/lib/orderAccessToken";
 
 export type OrderStatus =
   | "pending_approval"
@@ -32,6 +33,8 @@ export type TrackedOrder = {
 
 type Props = {
   orderId: string;
+  /** Proves this browser placed the order; required by every customer order API. */
+  orderToken: string;
   qrId?: string;
   restaurantName: string;
   onBackToMenu: () => void;
@@ -81,6 +84,7 @@ const STAGE_ORDER: Record<OrderStatus, number> = {
 
 export default function OrderTracker({
   orderId,
+  orderToken,
   qrId,
   restaurantName,
   onBackToMenu,
@@ -108,7 +112,10 @@ export default function OrderTracker({
         }`;
         const res = await fetch(url, {
           cache: "no-store",
-          headers: { "Cache-Control": "no-cache" },
+          headers: {
+            "Cache-Control": "no-cache",
+            [ORDER_TOKEN_HEADER]: orderToken,
+          },
         });
 
         if (!res.ok) {
@@ -140,7 +147,7 @@ export default function OrderTracker({
         setLastRefreshedAt(new Date());
       }
     },
-    [orderId, qrId]
+    [orderId, orderToken, qrId]
   );
 
   // Initial load
@@ -482,6 +489,7 @@ export default function OrderTracker({
       {order && (
         <CustomerExtras
           orderId={order.id}
+          orderToken={orderToken}
           qrId={qrId}
           subtotal={order.totalAmount}
           served={order.status === "served"}
