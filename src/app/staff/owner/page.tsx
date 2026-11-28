@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import StaffDashboard from "@/components/StaffDashboard";
 import OwnerAnalytics from "@/components/OwnerAnalytics";
 import StaffReceipts from "@/components/StaffReceipts";
+import ThemeToggle from "@/components/ThemeToggle";
 
 export default function OwnerPage(){
  const router=useRouter();
@@ -31,10 +32,11 @@ export default function OwnerPage(){
        <button type="button" onClick={()=>setTab("analytics")} className={`rounded-lg px-4 py-2 text-sm font-semibold ${tab==="analytics"?"bg-black text-white":"border"}`}>Analytics & Reports</button>
        <button type="button" onClick={()=>setTab("operations")} className={`rounded-lg px-4 py-2 text-sm font-semibold ${tab==="operations"?"bg-black text-white":"border"}`}>Manage Restaurant</button>
        <button type="button" onClick={()=>setTab("receipts")} className={`rounded-lg px-4 py-2 text-sm font-semibold ${tab==="receipts"?"bg-black text-white":"border"}`}>Receipts</button>
+       <ThemeToggle />
      </div>
    </nav>
    {tab==="analytics" && <OwnerAnalytics />}
-   {tab==="operations" && <StaffDashboard view="manager" />}
+   {tab==="operations" && <StaffDashboard view="manager" showThemeToggle={false} />}
    {tab==="receipts" && <main className="mx-auto max-w-5xl p-4 md:p-6"><StaffReceipts /></main>}
  </div>;
 }

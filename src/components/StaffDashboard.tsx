@@ -14,6 +14,7 @@ import StaffPayments from "@/components/StaffPayments";
 import StaffReceipts from "@/components/StaffReceipts";
 import StaffOrderExceptions from "@/components/StaffOrderExceptions";
 import StaffReconciliation from "@/components/StaffReconciliation";
+import ThemeToggle from "@/components/ThemeToggle";
 import ManagerQrCodes from "@/components/ManagerQrCodes";
 
 type Tab = "orders" | "calls" | "stock" | "menu" | "payments" | "qr" | "receipts" | "exceptions" | "reconciliation";
@@ -49,10 +50,13 @@ type StockItem = {
 
 type Props = {
   view?: "kitchen" | "manager";
+  /** False when embedded in a page that already shows a theme toggle (owner portal). */
+  showThemeToggle?: boolean;
 };
 
 export default function StaffDashboard({
   view = "kitchen",
+  showThemeToggle = true,
 }: Props) {
   const [session, setSession] =
     useState<Session | null>(null);
@@ -440,6 +444,8 @@ export default function StaffDashboard({
             >
               Sign Out
             </button>
+
+            {showThemeToggle && <ThemeToggle />}
           </div>
         </header>
 

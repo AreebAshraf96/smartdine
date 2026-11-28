@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import OrderTracker from "@/components/OrderTracker";
+import ThemeToggle from "@/components/ThemeToggle";
 import { ORDER_TOKEN_HEADER } from "@/lib/orderAccessToken";
 
 function newOrderKey() {
@@ -458,14 +459,18 @@ export default function CustomerMenu({
     <main className="min-h-screen bg-gray-50 pb-28 text-gray-900">
       <div className="mx-auto max-w-3xl px-4 py-6">
         {/* Restaurant heading */}
-        <header className="mb-7">
-          <h1 className="text-2xl font-bold">
-            {restaurantName}
-          </h1>
+        <header className="mb-7 flex items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold">
+              {restaurantName}
+            </h1>
 
-          <p className="mt-1 text-sm text-gray-600">
-            SmartDine Digital Ordering
-          </p>
+            <p className="mt-1 text-sm text-gray-600">
+              SmartDine Digital Ordering
+            </p>
+          </div>
+
+          <ThemeToggle />
         </header>
 
         {/* ACTIVE / SERVED ORDER BANNER */}
