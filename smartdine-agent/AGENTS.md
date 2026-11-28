@@ -7,3 +7,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Project status
+
+Read [`STATUS.md`](./STATUS.md) before starting work. It lists what is done, what is left, the next steps, which database migrations are applied, and the rules for changing this code. Update it when you finish or start a piece of work.

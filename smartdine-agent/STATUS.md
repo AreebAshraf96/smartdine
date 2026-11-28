@@ -1,0 +1,108 @@
+# SmartDine WhatsApp AI Agent — Status
+
+**Last updated:** 2026-11-28 · **Branch:** `feature/standalone-ai-agent` · **App:** `smartdine-agent/` (Next.js, port 3001)
+
+This is the single source of truth for what is done, what is left, and what to do next on the AI agent. Older status notes in `README.md` and `SmartDine_Agent_README.md` are out of date where they disagree with this file. **Update this file whenever you finish or start a piece of work.**
+
+---
+
+## 1. What this is
+
+A WhatsApp ordering assistant for home kitchens and small food businesses. A customer chats on WhatsApp; the agent (Google Gemini) shows the menu, builds a cart, takes the delivery address and payment choice, saves the order, and alerts the restaurant manager on WhatsApp.
+
+It is a **separate app** from the main SmartDine QR ordering app. It shares the same Supabase project (`smartdine-dev`) but only uses its own `agent_*` tables.
+
+> **Repository note:** `main` deleted `smartdine-agent/` (PR #7). Agent work lives only on `feature/standalone-ai-agent` and **cannot be merged into `main`** without conflicts. Moving the agent to its own repository is an open decision (see Next steps).
+
+---
+
+## 2. Done ✅
+
+| Area | What works | Verified how |
+| --- | --- | --- |
+| Conversation | Gemini (`gemini-3.1-flash-lite`, via Google's OpenAI-compatible endpoint) with tools: `get_menu`, `add_item`, `update_quantity`, `remove_item`, `get_cart`, `hold_cart`, `resume_cart`, `create_order`, `request_human`. English / Urdu / Roman Urdu prompt. | Local web chat |
+| Cart | Live cart injected into every turn so the model never "forgets" it; items matched by UUID or fuzzy dish name; limits of 10 per item / 50 per order. | Local web chat |
+| Checkout | Address → payment choice (Online Transfer or COD) → `create_order` saves to `agent_orders` with a database-assigned order number, flat delivery fee from the restaurant row. | **Order #1 saved and verified in Supabase (2026-11-28)** |
+| Order safety | If saving fails, the cart is kept and the customer is told the order was **not** placed. No invented order numbers, no bank details for unsaved orders. | 9 unit tests (fake DB) + live failure test |
+| Payment details | Bank details, delivery fee and manager phone come **only** from `agent_restaurants`. No hardcoded fallbacks in code. Online transfer is refused if bank details are missing. | Code review + tests |
+| Receipts | Customer sends a payment screenshot on WhatsApp → stored in Storage bucket `agent-receipts`, order moves to `verification_pending`, manager alerted. Demo button in the web chat simulates this. | Web demo + unit tests (not yet on real WhatsApp) |
+| WhatsApp webhook | Signature check; each message is tracked as in-progress / done; failures are released so Meta's retry processes them; duplicates skipped; concurrent duplicates answered once; abandoned claims reclaimed after 5 min. | Signed fake webhooks against a local server + live DB (2026-11-28) |
+| History | Customer message is saved only after a successful turn, so a retried message is never acted on twice. | Live retry test: "add 1" stayed 1 |
+| Code structure | `src/lib/`: `agent.ts` (turn loop), `tools.ts`, `cart.ts`, `orders.ts`, `restaurant.ts`, `prompt.ts`, `inboundEvents.ts`, `whatsapp.ts`, `db.ts`. | `npm run typecheck` passes |
+| Demo UI | Local chat at http://localhost:3001 with dark mode toggle (saved, follows OS by default, no flash). | Manual |
+
+### Database migrations (`sql/`, run in Supabase SQL Editor, in order)
+
+| File | Purpose | Applied to `smartdine-dev`? |
+| --- | --- | --- |
+| `001_agent.sql` | Agent tables | ✅ |
+| `002_orders_and_payments.sql` | Orders, delivery fee, bank details, manager phone | ✅ |
+| `003_grant_order_number_sequence.sql` | Lets the server assign order numbers (without it **every** order failed) | ✅ 2026-11-28 |
+| `004_inbound_event_processing.sql` | `processed_at` column for retry-safe webhooks | ✅ 2026-11-28 |
+
+---
+
+## 3. Left / known issues ⚠️
+
+**Blocking real customers**
+1. **WhatsApp is not connected and has never been tested live.** No Meta app credentials, no public HTTPS URL. `META_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` are blank.
+2. **COD manager alerts are only logged** until WhatsApp credentials exist, so the restaurant would not hear about COD orders.
+3. **Payment screenshots are publicly readable** (`agent-receipts` is a public bucket and links are sent in plain text). Needs a private bucket + signed URLs.
+4. **No way to verify payment or move an order forward.** Nothing sets `payment_status = verified` or `order_status = preparing/dispatched/delivered`, and the customer is never notified of progress.
+5. **Personal bank account and phone number are column defaults in `002_orders_and_payments.sql`.** Needs a new migration to drop those defaults (the live restaurant row itself is intended).
+
+**Important**
+6. Voice notes, locations and other message types get **no reply** (silently ignored). Voice notes are common with customers.
+7. Human handoff only flags the conversation (`status = human`); there is no manager inbox and no way to hand the chat back to the bot.
+8. If Gemini fails *midway* through a turn (after a tool changed the cart), a retry can repeat that tool call. Rare; full turn-level idempotency is not built.
+9. The webhook does all the work before responding (a turn takes ~6–17 s). Fine locally; check the host's function time limit before deploying, or move processing to a background job.
+10. Not deployed anywhere.
+
+**Housekeeping**
+11. No automated tests in the repo (the tests above ran from a scratch harness) and no CI or ESLint for the agent.
+12. Single restaurant only (`AGENT_RESTAURANT_ID`). Multi-restaurant needs mapping from the WhatsApp business number to a restaurant.
+13. `README.md` and `SmartDine_Agent_README.md` overlap and are partly stale; merge into one.
+14. Next.js warns about multiple lockfiles (agent + root); set `turbopack.root` in an agent `next.config.ts`.
+15. Customer data goes to the Gemini free tier; review data terms before real customers.
+
+---
+
+## 4. Next steps (in order)
+
+1. **Decide where the agent lives**: its own repository (recommended; `git subtree split --prefix=smartdine-agent` keeps history) or a long-lived branch.
+2. **Privacy fixes**: private receipts bucket with signed URLs; migration `005` dropping personal column defaults.
+3. **Connect WhatsApp**: create Meta app + test number, set the four env vars, expose port 3001 over HTTPS (ngrok / Cloudflare Tunnel), verify `GET /api/webhooks/whatsapp`, then test end to end: ordering, address, both payment methods, receipt image, duplicate/retry behaviour.
+4. **Owner commands over WhatsApp**: manager replies `APPROVE 12`, `REJECT 12`, `DISPATCH 12`, `DELIVERED 12` → update the order and message the customer. Only accept these from `manager_phone`.
+5. **Reply to unsupported messages** (voice note, location, sticker) with a short "please type your message" reply.
+6. **Tests in the repo**: add Vitest, port the order and webhook tests, run them in CI.
+7. **Deploy** (e.g. Vercel) and point the Meta webhook at it; move processing to a background job if the time limit is too short.
+8. **Manager inbox / hand back to bot**, then **multi-restaurant** support.
+
+---
+
+## 5. How to run and test
+
+```powershell
+cd smartdine-agent
+npm install
+npm run typecheck
+npm run dev          # http://localhost:3001
+```
+
+`.env.local` needs `GEMINI_API_KEY`, `GEMINI_MODEL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AGENT_RESTAURANT_ID` (plus the WhatsApp variables once connected). Never commit it.
+
+- **Web chat**: order something, give an address, pick a payment method, check the row in `agent_orders`.
+- **Webhook without WhatsApp**: set `META_APP_SECRET` to a test value, then POST a payload signed with HMAC-SHA256 of the raw body (`X-Hub-Signature-256: sha256=<hex>`) to `/api/webhooks/whatsapp`. Sending the same message `id` twice should produce one reply.
+- **Failure path**: set `GEMINI_MODEL` to a non-existent model → webhook returns 500 and the message is retried later; restore and resend the same `id` → it is processed once.
+
+---
+
+## 6. Rules for anyone (human or AI agent) changing this code
+
+- Read `AGENTS.md`: this Next.js version differs from older docs; check `node_modules/next/dist/docs/`.
+- **Never tell a customer something happened unless the database confirms it** (order placed, receipt received). Tool results carry `success: true/false`; the prompt depends on that.
+- Payment details come only from `agent_restaurants`. Never add hardcoded fallbacks.
+- Webhook handlers must stay safe to run twice: Meta retries any non-200 for up to 7 days.
+- New database changes go in a **new** numbered file in `sql/`; never edit an applied migration. Record it in the table above.
+- Money: use `roundMoney` / `cartSubtotal` from `cart.ts`.
+- Commit style: `type(scope): summary`, e.g. `fix(agent): …`. Test before committing.

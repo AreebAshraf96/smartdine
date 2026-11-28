@@ -1,5 +1,7 @@
 # SmartDine Agent — Independent module for home restaurants
 
+> **Current status, remaining work and next steps: see [STATUS.md](./STATUS.md).** Parts of this README are out of date (the agent now uses Google Gemini, not OpenAI, and does place orders). Setup steps are in [SmartDine_Agent_README.md](./SmartDine_Agent_README.md).
+
 This is a **separate Next.js application inside the existing SmartDine repository**. It has its own `src/`, `src/lib/`, `src/components/`, API routes, dependencies, env config and Supabase agent tables. It does **not** modify the main SmartDine ordering app.
 
 ## What works in this scaffold

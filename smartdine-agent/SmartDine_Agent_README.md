@@ -2,7 +2,7 @@
 
 A standalone conversational restaurant assistant for **home kitchens, home bakers, cloud kitchens, and small food businesses**. It lives inside the SmartDine repository but runs as its **own Next.js app** on port **3001**. The main SmartDine QR-ordering app runs separately on port **3000** and does not need to be running.
 
-> **Project status:** Development prototype. The local chat interface and Supabase-backed restaurant/menu/draft architecture are implemented. Gemini configuration is in progress: the API key successfully listed available models, but a chat request previously returned HTTP 404. **End-to-end AI replies are not yet confirmed working.** WhatsApp/email are not connected, and the agent cannot take payment or submit a confirmed order.
+> **Project status:** Development prototype. Gemini chat, cart, checkout (Online Transfer / Cash on Delivery), order saving and receipt handling work locally. WhatsApp is not connected yet. **See [STATUS.md](./STATUS.md) for what is done, what is left and the next steps.**
 
 ## Quick start (Windows PowerShell)
 
@@ -47,7 +47,7 @@ Choose an **active** restaurant row, and set its UUID as `AGENT_RESTAURANT_ID`. 
 
 ### Database setup
 
-Run the files in `smartdine-agent/sql/` **once each, in numeric order**, in the development Supabase SQL Editor, skipping any already applied: `001_agent.sql` (agent tables), `002_orders_and_payments.sql` (orders, delivery fee, bank details) and `003_grant_order_number_sequence.sql` (lets the server assign order numbers; without it every order fails to save). These create the separate `agent_*` tables. Insert a restaurant in `agent_restaurants` and its dishes in `agent_menu_items`. Without restaurant/menu rows, the AI cannot answer menu queries accurately.
+Run the files in `smartdine-agent/sql/` **once each, in numeric order**, in the development Supabase SQL Editor, skipping any already applied: `001_agent.sql` (agent tables), `002_orders_and_payments.sql` (orders, delivery fee, bank details) `003_grant_order_number_sequence.sql` (lets the server assign order numbers; without it every order fails to save) and `004_inbound_event_processing.sql` (lets failed WhatsApp messages be retried instead of dropped). These create the separate `agent_*` tables. Insert a restaurant in `agent_restaurants` and its dishes in `agent_menu_items`. Without restaurant/menu rows, the AI cannot answer menu queries accurately.
 
 Check that the restaurant and menu were created:
 

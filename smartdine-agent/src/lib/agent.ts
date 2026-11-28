@@ -59,10 +59,11 @@ export async function answerMessage(input: {
     input.channel,
     input.customerRef
   );
-  await saveMessage(conversation.id, "user", input.text);
+  const receivedAt = new Date().toISOString();
 
   // Never let the AI take over a conversation a human is handling.
   if (conversation.status === "human") {
+    await saveMessage(conversation.id, "user", input.text, receivedAt);
     return {
       reply:
         "Your conversation has been passed to our team. Your message has been saved for them.",
@@ -84,6 +85,7 @@ export async function answerMessage(input: {
   const messages: ChatMessage[] = [
     { role: "system", content: buildSystemPrompt(restaurant, draft) },
     ...history,
+    { role: "user", content: input.text },
   ];
 
   const turn = await runToolLoop(messages, ctx);
@@ -92,6 +94,10 @@ export async function answerMessage(input: {
     turn.orderConfirmation ||
     (await fallbackReply(restaurant, ctx, turn.toolsExecuted));
 
+  // The customer's message is saved only once the turn succeeds. If the turn
+  // fails and the message is retried (e.g. by Meta), history must not already
+  // contain it, or the model would act on it twice ("add 1" becoming 2).
+  await saveMessage(conversation.id, "user", input.text, receivedAt);
   await saveMessage(conversation.id, "assistant", finalReply);
   return { reply: finalReply, conversationId: conversation.id };
 }
@@ -145,11 +151,12 @@ async function findOrCreateConversation(
 async function saveMessage(
   conversationId: string,
   role: "user" | "assistant",
-  body: string
+  body: string,
+  createdAt: string = new Date().toISOString()
 ) {
   const { error } = await db()
     .from("agent_messages")
-    .insert({ conversation_id: conversationId, role, body });
+    .insert({ conversation_id: conversationId, role, body, created_at: createdAt });
 
   if (error) {
     throw new Error(`Saving ${role} message failed: ${error.message}`);
