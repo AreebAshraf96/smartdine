@@ -2,9 +2,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ORDER_TOKEN_HEADER, ORDER_TOKEN_QUERY } from "@/lib/orderAccessToken";
 
 type Props = {
   orderId: string;
+  orderToken: string;
   qrId?: string;
   subtotal: number;
   served: boolean;
@@ -20,6 +22,7 @@ type PaymentInfo = {
 
 export default function CustomerExtras({
   orderId,
+  orderToken,
   qrId,
   subtotal,
   served,
@@ -38,6 +41,7 @@ export default function CustomerExtras({
   const [comment, setComment] = useState("");
   const [feedbackMessage, setFeedbackMessage] = useState("");
   const [feedbackBusy, setFeedbackBusy] = useState(false);
+  const [feedbackSent, setFeedbackSent] = useState(false);
 
   const tipAmount =
     customTip.trim() !== ""
@@ -46,6 +50,13 @@ export default function CustomerExtras({
 
   const format = (amount: number) =>
     `PKR ${amount.toLocaleString("en-PK")}`;
+
+  // Download links cannot send headers, so the token goes in the URL.
+  const receiptUrl = `/api/customer/receipt?${new URLSearchParams({
+    orderId,
+    qrId: qrId ?? "",
+    [ORDER_TOKEN_QUERY]: orderToken,
+  })}`;
 
   const isPaid = payment?.status === "paid";
   const isWaitingCash =
@@ -66,6 +77,7 @@ export default function CustomerExtras({
       try {
         const response = await fetch(url, {
           cache: "no-store",
+          headers: { [ORDER_TOKEN_HEADER]: orderToken },
         });
 
         if (!response.ok) return;
@@ -90,7 +102,7 @@ export default function CustomerExtras({
       active = false;
       clearInterval(timer);
     };
-  }, [orderId, qrId]);
+  }, [orderId, orderToken, qrId]);
 
   async function choosePayment(
     method: "card" | "pay_waiter"
@@ -120,6 +132,7 @@ export default function CustomerExtras({
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            [ORDER_TOKEN_HEADER]: orderToken,
           },
           body: JSON.stringify({
             orderId,
@@ -169,6 +182,7 @@ export default function CustomerExtras({
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            [ORDER_TOKEN_HEADER]: orderToken,
           },
           body: JSON.stringify({
             orderId,
@@ -181,13 +195,14 @@ export default function CustomerExtras({
 
       const data = await response.json();
 
-      if (!response.ok) {
+      // 409 here means it was already saved earlier (e.g. before a reload).
+      if (!response.ok && !(response.status === 409 && data.error === "Feedback already submitted")) {
         throw new Error(
           data.error ?? "Feedback failed"
         );
       }
 
-      setFeedbackMessage("Thank you for your feedback!");
+      setFeedbackSent(true);
     } catch (err) {
       setFeedbackMessage(
         err instanceof Error ? err.message : "Feedback failed"
@@ -202,27 +217,31 @@ export default function CustomerExtras({
       <section className="space-y-4 rounded-2xl border bg-white p-5">
         <div>
           <h2 className="text-lg font-bold">
-            Payment & Order Confirmation
+            {isPaid ? "Payment" : "Payment & Order Confirmation"}
           </h2>
-          <p className="mt-1 text-sm text-gray-600">
-            Your order goes to the kitchen only after
-            payment is approved.
-          </p>
+          {!isPaid && (
+            <p className="mt-1 text-sm text-gray-600">
+              Your order goes to the kitchen only after
+              payment is approved.
+            </p>
+          )}
         </div>
 
         {isPaid ? (
           <div className="rounded-xl border border-green-200 bg-green-50 p-4">
             <p className="font-bold text-green-800">
-              Payment Approved ✓
+              {served ? "Paid ✓" : "Payment Approved ✓"}
             </p>
             <p className="mt-1 text-sm text-green-700">
-              Your order is now confirmed and has been
-              sent to the kitchen.
+              {served
+                ? `You paid ${format(Number(payment.total_amount))} ${
+                    payment.method === "pay_waiter" ? "in cash" : "by card"
+                  }. Thank you!`
+                : "Your order is now confirmed and has been sent to the kitchen."}
             </p>
             {qrId && (
               <div className="mt-3 flex flex-wrap gap-3 text-sm">
-                <a className="underline" href={`/api/customer/receipt?orderId=${encodeURIComponent(orderId)}&qrId=${encodeURIComponent(qrId)}`}>Download receipt</a>
-                <a className="underline" href={`/api/customer/receipt?kind=invoice&orderId=${encodeURIComponent(orderId)}&qrId=${encodeURIComponent(qrId)}`}>Download paid order invoice</a>
+                <a className="underline" href={receiptUrl}>Download receipt</a>
               </div>
             )}
             {payment.method === "card" && (
@@ -371,7 +390,18 @@ export default function CustomerExtras({
         )}
       </section>
 
-      {served && (
+      {served && feedbackSent && (
+        <section className="rounded-2xl border border-green-200 bg-green-50 p-5 text-center">
+          <p className="text-lg font-bold text-green-800">
+            Thank you for your feedback!
+          </p>
+          <p className="mt-1 text-sm text-green-700">
+            You rated your visit {rating} star{rating === 1 ? "" : "s"}. We hope to see you again soon.
+          </p>
+        </section>
+      )}
+
+      {served && !feedbackSent && (
         <section className="space-y-3 rounded-2xl border bg-white p-5">
           <h2 className="text-lg font-bold">
             How was your experience?
@@ -409,10 +439,7 @@ export default function CustomerExtras({
 
           <button
             type="button"
-            disabled={
-              feedbackBusy ||
-              feedbackMessage === "Thank you for your feedback!"
-            }
+            disabled={feedbackBusy}
             onClick={() => void submitFeedback()}
             className="rounded-lg bg-black px-4 py-3 text-white disabled:opacity-50"
           >

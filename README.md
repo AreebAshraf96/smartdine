@@ -8,7 +8,7 @@ QR-based restaurant ordering with customer checkout, an owner dashboard, and man
 
 - QR ordering, cash approval, and kitchen tracking have been tested locally from Table 1 through service.
 - Staff can generate table QR codes, manage tables, view seven-day receipt archives, handle cancellations and full refunds, and record end-of-day reconciliation.
-- Customers can download a printable receipt or paid invoice from the order tracker. Owners can review and export sales and payment reports.
+- Customers can download a printable receipt from the order tracker. Owners can review and export sales and payment reports.
 - Stripe Checkout and refunds are implemented for test mode. A full Stripe test-mode run, restaurant onboarding, and production deployment remain pending.
 
 ## Run SmartDine locally
@@ -142,7 +142,7 @@ Apply the [table management](supabase/migrations/202611200002_table_management.s
 
 - In **QR Codes**, staff can add and rename tables, deactivate or reactivate them, or remove them from the active staff list. Removed tables stay inactive in the database so order history keeps its table reference.
 - In **Refunds & cancellations**, staff can find an order by its full ID. A paid order needs a full refund before cancellation. For cash, return the money before recording the refund. Stripe refunds apply to test-mode payments made after the migration. Pending or partial Stripe refunds must be reviewed in Stripe. Cancellation preserves the original items and does not replenish stock automatically.
-- The customer order tracker offers printable HTML receipt and paid-invoice downloads for seven days after payment. Customers can save these as PDF from the browser print dialog.
+- The customer order tracker offers a printable HTML receipt download for seven days after payment. Customers can save these as PDF from the browser print dialog.
 - Under **Reconciliation**, enter the day's counted cash and the card processor's net transaction amount in PKR before fees. The saved close records expected amounts, variances, and the staff member. Test card activity is displayed separately. Use the processor's report for the same business date and currency.
 
 ## Checks and collaboration

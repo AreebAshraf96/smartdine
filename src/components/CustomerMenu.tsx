@@ -3,6 +3,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import OrderTracker from "@/components/OrderTracker";
+import ThemeToggle from "@/components/ThemeToggle";
+import { ORDER_TOKEN_HEADER } from "@/lib/orderAccessToken";
 
 function newOrderKey() {
   if (crypto.randomUUID) return crypto.randomUUID();
@@ -46,6 +48,52 @@ type OrderResult = {
   replayed?: boolean;
 };
 
+/** The customer's active order for one table, kept across reloads. */
+type StoredOrder = {
+  orderId: string;
+  accessToken: string;
+  status: string;
+  savedAt: number;
+};
+
+const ACTIVE_ORDER_TTL_MS = 6 * 60 * 60 * 1000;
+const storageKey = (qrId: string) => `smartdine_active_order_${qrId}`;
+
+function saveActiveOrder(qrId: string, order: StoredOrder) {
+  try {
+    localStorage.setItem(storageKey(qrId), JSON.stringify(order));
+  } catch (err) {
+    console.warn("Unable to save active order to localStorage", err);
+  }
+}
+
+/** Returns the saved order, or null (and clears it) if it is unusable. */
+function loadActiveOrder(qrId: string): StoredOrder | null {
+  try {
+    const raw = localStorage.getItem(storageKey(qrId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredOrder>;
+    const usable =
+      typeof parsed.orderId === "string" &&
+      // Orders saved before access tokens existed can no longer be opened.
+      typeof parsed.accessToken === "string" &&
+      Date.now() - (parsed.savedAt ?? 0) < ACTIVE_ORDER_TTL_MS;
+    if (!usable) {
+      localStorage.removeItem(storageKey(qrId));
+      return null;
+    }
+    return {
+      orderId: parsed.orderId!,
+      accessToken: parsed.accessToken!,
+      status: typeof parsed.status === "string" ? parsed.status : "received",
+      savedAt: parsed.savedAt!,
+    };
+  } catch (err) {
+    console.warn("Unable to restore active order from localStorage", err);
+    return null;
+  }
+}
+
 export default function CustomerMenu({
   restaurantName,
   categories,
@@ -67,6 +115,7 @@ export default function CustomerMenu({
     useState<OrderResult | null>(null);
 
   const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
+  const [activeOrderToken, setActiveOrderToken] = useState<string | null>(null);
   const [activeOrderStatus, setActiveOrderStatus] = useState<string | null>(null);
 
   const [idempotencyKey, setIdempotencyKey] =
@@ -75,46 +124,26 @@ export default function CustomerMenu({
   // Restore active order from localStorage if customer returns or reloads
   useEffect(() => {
     if (!qrId || typeof window === "undefined") return;
-    try {
-      const raw = localStorage.getItem(`smartdine_active_order_${qrId}`);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (
-          parsed.orderId &&
-          typeof parsed.orderId === "string" &&
-          Date.now() - (parsed.savedAt || 0) < 6 * 60 * 60 * 1000
-        ) {
-          setActiveOrderId(parsed.orderId);
-          if (parsed.status) setActiveOrderStatus(parsed.status);
+    const saved = loadActiveOrder(qrId);
+    if (!saved) return;
 
-          // Always verify latest live status from server
-          fetch(
-            `/api/orders/${parsed.orderId}/status?qrId=${encodeURIComponent(
-              qrId
-            )}`
-          )
-            .then((res) => (res.ok ? res.json() : null))
-            .then((data) => {
-              if (data?.order?.status) {
-                setActiveOrderStatus(data.order.status);
-                try {
-                  localStorage.setItem(
-                    `smartdine_active_order_${qrId}`,
-                    JSON.stringify({
-                      orderId: parsed.orderId,
-                      status: data.order.status,
-                      savedAt: parsed.savedAt || Date.now(),
-                    })
-                  );
-                } catch {}
-              }
-            })
-            .catch(() => {});
+    setActiveOrderId(saved.orderId);
+    setActiveOrderToken(saved.accessToken);
+    setActiveOrderStatus(saved.status);
+
+    // Always verify latest live status from server
+    fetch(
+      `/api/orders/${saved.orderId}/status?qrId=${encodeURIComponent(qrId)}`,
+      { headers: { [ORDER_TOKEN_HEADER]: saved.accessToken } }
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.order?.status) {
+          setActiveOrderStatus(data.order.status);
+          saveActiveOrder(qrId, { ...saved, status: data.order.status });
         }
-      }
-    } catch (e) {
-      console.warn("Unable to restore active order from localStorage", e);
-    }
+      })
+      .catch(() => {});
   }, [qrId]);
 
   const formatPrice = (price: number) =>
@@ -348,13 +377,17 @@ export default function CustomerMenu({
         );
       }
 
-      if (typeof result.orderId !== "string") {
+      if (
+        typeof result.orderId !== "string" ||
+        typeof result.accessToken !== "string"
+      ) {
         throw new Error(
           "The server did not return an order ID."
         );
       }
 
       const orderId = result.orderId;
+      const accessToken = result.accessToken;
       const initialStatus =
         typeof result.status === "string" ? result.status : "received";
 
@@ -369,21 +402,16 @@ export default function CustomerMenu({
       });
 
       setActiveOrderId(orderId);
+      setActiveOrderToken(accessToken);
       setActiveOrderStatus(initialStatus);
 
-      try {
-        if (qrId && typeof window !== "undefined") {
-          localStorage.setItem(
-            `smartdine_active_order_${qrId}`,
-            JSON.stringify({
-              orderId,
-              status: initialStatus,
-              savedAt: Date.now(),
-            })
-          );
-        }
-      } catch (storageErr) {
-        console.warn("Unable to save active order to localStorage", storageErr);
+      if (qrId) {
+        saveActiveOrder(qrId, {
+          orderId,
+          accessToken,
+          status: initialStatus,
+          savedAt: Date.now(),
+        });
       }
 
       setCart({});
@@ -402,28 +430,25 @@ export default function CustomerMenu({
     }
   }
 
-  if (screen === "tracker" && activeOrderId) {
+  if (screen === "tracker" && activeOrderId && activeOrderToken) {
     return (
       <main className="min-h-screen bg-gray-50 pb-20 text-gray-900">
         <OrderTracker
           orderId={activeOrderId}
+          orderToken={activeOrderToken}
           qrId={qrId}
           restaurantName={restaurantName}
           onBackToMenu={() => goTo("menu")}
           onOrderServed={(served) => {
             setActiveOrderStatus("served");
-            try {
-              if (qrId && typeof window !== "undefined") {
-                localStorage.setItem(
-                  `smartdine_active_order_${qrId}`,
-                  JSON.stringify({
-                    orderId: served.id,
-                    status: "served",
-                    savedAt: Date.now(),
-                  })
-                );
-              }
-            } catch {}
+            if (qrId) {
+              saveActiveOrder(qrId, {
+                orderId: served.id,
+                accessToken: activeOrderToken,
+                status: "served",
+                savedAt: Date.now(),
+              });
+            }
           }}
         />
       </main>
@@ -434,14 +459,18 @@ export default function CustomerMenu({
     <main className="min-h-screen bg-gray-50 pb-28 text-gray-900">
       <div className="mx-auto max-w-3xl px-4 py-6">
         {/* Restaurant heading */}
-        <header className="mb-7">
-          <h1 className="text-2xl font-bold">
-            {restaurantName}
-          </h1>
+        <header className="mb-7 flex items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold">
+              {restaurantName}
+            </h1>
 
-          <p className="mt-1 text-sm text-gray-600">
-            SmartDine Digital Ordering
-          </p>
+            <p className="mt-1 text-sm text-gray-600">
+              SmartDine Digital Ordering
+            </p>
+          </div>
+
+          <ThemeToggle />
         </header>
 
         {/* ACTIVE / SERVED ORDER BANNER */}

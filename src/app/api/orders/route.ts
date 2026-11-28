@@ -1,5 +1,6 @@
 
 import { NextResponse } from "next/server";
+import { issueOrderAccessToken } from "@/lib/customerOrderAccess";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
 // Correct UUID format: 8-4-4-4-12
@@ -312,11 +313,17 @@ export async function POST(request: Request) {
       );
     }
 
+    // The browser that placed the order needs this token to track, pay for
+    // and review it. A replayed request gets a fresh token: knowing the
+    // idempotency key already proves it is the same customer.
+    const accessToken = await issueOrderAccessToken(order.id);
+
     // Existing idempotency keys can replay an
     // already-confirmed order. Never silently
     // change its status back to pending.
     return NextResponse.json({
       orderId: order.id,
+      accessToken,
       total: Number(order.total_amount),
       status: order.status,
       replayed: Boolean(result.replayed),

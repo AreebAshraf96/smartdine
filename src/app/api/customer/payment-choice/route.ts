@@ -1,7 +1,7 @@
 
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
-import { findOrderAtQr } from "@/lib/customerOrderAccess";
+import { findCustomerOrder } from "@/lib/customerOrderAccess";
 import { getStripeTestConfig, ORDER_CURRENCY, paymentMinorUnits, STRIPE_TEST_PROVIDER } from "@/lib/stripeTest";
 
 const PAYMENT_FIELDS = "id, method, status, total_amount, tip_amount, provider, updated_at";
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const order = await findOrderAtQr(orderId, qrId);
+    const order = await findCustomerOrder(request, orderId, qrId);
 
     if (!order) {
       return NextResponse.json(
@@ -213,7 +213,7 @@ export async function GET(request: Request) {
     const orderId = url.searchParams.get("orderId") ?? "";
     const qrId = url.searchParams.get("qrId") ?? "";
 
-    const order = await findOrderAtQr(orderId, qrId);
+    const order = await findCustomerOrder(request, orderId, qrId);
 
     if (!order) {
       return NextResponse.json(
