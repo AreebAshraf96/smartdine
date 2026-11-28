@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { answerMessage } from "@/lib/agent";
+import { getManagerPhone } from "@/lib/restaurant";
 import {
   sendWhatsApp,
   downloadWhatsAppMedia,
@@ -124,17 +125,6 @@ export async function POST(request: Request) {
               })
               .eq("id", latestOrder.id);
 
-            // Fetch manager phone
-            const { data: rest } = await database
-              .from("agent_restaurants")
-              .select("manager_phone")
-              .eq("id", latestOrder.restaurant_id)
-              .single();
-
-            const managerPhone =
-              ((rest as Record<string, unknown>)?.manager_phone as string) ||
-              "923178018027";
-
             // Ping the restaurant manager via WhatsApp
             const alertMsg =
               `🚨 *PAYMENT RECEIPT RECEIVED (#${latestOrder.order_number})*\n\n` +
@@ -145,7 +135,14 @@ export async function POST(request: Request) {
               `Please check your bank app and dispatch the order!`;
 
             try {
-              await sendWhatsApp(managerPhone, alertMsg);
+              const managerPhone = await getManagerPhone(latestOrder.restaurant_id);
+              if (managerPhone) {
+                await sendWhatsApp(managerPhone, alertMsg);
+              } else {
+                console.error(
+                  `Receipt for order #${latestOrder.order_number} received but restaurant ${latestOrder.restaurant_id} has no manager_phone to alert`
+                );
+              }
             } catch (err) {
               console.error("Failed to send WhatsApp alert to manager:", err);
             }

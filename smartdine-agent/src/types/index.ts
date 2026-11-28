@@ -48,11 +48,3 @@ export type AgentOrder = {
   created_at: string;
   updated_at: string;
 };
-
-export type RestaurantPaymentInfo = {
-  bank_title: string;
-  bank_account: string;
-  bank_name: string;
-  delivery_fee: number;
-  manager_phone?: string | null;
-};
