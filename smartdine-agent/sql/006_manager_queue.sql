@@ -1,0 +1,55 @@
+begin;
+
+create table if not exists public.agent_restaurant_managers (
+  restaurant_id uuid not null references public.agent_restaurants(id),
+  user_id uuid not null references auth.users(id),
+  primary key (restaurant_id, user_id)
+);
+alter table public.agent_restaurant_managers enable row level security;
+revoke all on public.agent_restaurant_managers from public, anon, authenticated;
+grant select on public.agent_restaurant_managers to service_role;
+
+create or replace function public.agent_update_managed_order(
+  tenant_id uuid, manager_id uuid, target_order uuid, action text
+)
+returns table(order_number integer, customer_ref text, channel text)
+language plpgsql set search_path = '' as $$
+declare
+  current_order public.agent_orders%rowtype;
+begin
+  if not exists (
+    select 1 from public.agent_restaurant_managers m where m.restaurant_id = tenant_id and m.user_id = manager_id
+  ) then return; end if;
+
+  select o.* into current_order from public.agent_orders o
+  where o.id = target_order and o.restaurant_id = tenant_id for update;
+  if not found then return; end if;
+
+  if action in ('approve', 'reject') and current_order.payment_method = 'online_transfer'
+    and current_order.payment_status = 'verification_pending' and current_order.order_status = 'received' then
+    update public.agent_orders set
+      payment_status = case action when 'approve' then 'verified' else 'pending_transfer' end,
+      receipt_storage_path = case action when 'reject' then null else receipt_storage_path end,
+      receipt_image_url = case action when 'reject' then null else receipt_image_url end,
+      updated_at = now()
+    where id = target_order;
+  elsif action = 'dispatch' and current_order.order_status in ('received', 'preparing')
+    and (current_order.payment_status in ('verified', 'paid')
+      or (current_order.payment_method = 'cod' and current_order.payment_status = 'cod_pending')) then
+    update public.agent_orders set order_status = 'dispatched', updated_at = now() where id = target_order;
+  elsif action = 'deliver' and current_order.order_status = 'dispatched' then
+    update public.agent_orders set order_status = 'delivered',
+      payment_status = case when payment_status = 'cod_pending' then 'paid' else payment_status end,
+      updated_at = now() where id = target_order;
+  else return;
+  end if;
+
+  return query select current_order.order_number, current_order.customer_ref, c.channel
+    from public.agent_conversations c where c.id = current_order.conversation_id and c.restaurant_id = tenant_id;
+end;
+$$;
+
+revoke all on function public.agent_update_managed_order(uuid, uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public.agent_update_managed_order(uuid, uuid, uuid, text) to service_role;
+
+commit;

@@ -1,6 +1,9 @@
 # SmartDine WhatsApp AI Agent — Status
 
-**Last updated:** 2026-11-28 · **Branch:** `feature/standalone-ai-agent` · **App:** `smartdine-agent/` (Next.js, port 3001)
+**Last updated:** 2026-12-08 · **Branch:** `feature/standalone-ai-agent` · **App:** `smartdine-agent/` (Next.js, port 3001)
+
+- Local hardening adds migration `005_private_receipts_and_inbound_replies.sql` (applied to development), private screenshots with one-hour manager links, restaurant and channel checks, and reply reuse after a failed customer send. Unsupported message types now receive a text prompt.
+- A crash during Gemini tool execution or before saving the reply can still repeat side effects. Receipt alert failures now trigger a retry. The manager queue is active in development. The browser demo was verified after payment approval and a page refresh, and order updates appear automatically in chat. Durable COD alerts and a live WhatsApp test remain pending.
 
 This is the single source of truth for what is done, what is left, and what to do next on the AI agent. Older status notes in `README.md` and `SmartDine_Agent_README.md` are out of date where they disagree with this file. **Update this file whenever you finish or start a piece of work.**
 
@@ -39,6 +42,8 @@ It is a **separate app** from the main SmartDine QR ordering app. It shares the 
 | `002_orders_and_payments.sql` | Orders, delivery fee, bank details, manager phone | ✅ |
 | `003_grant_order_number_sequence.sql` | Lets the server assign order numbers (without it **every** order failed) | ✅ 2026-11-28 |
 | `004_inbound_event_processing.sql` | `processed_at` column for retry-safe webhooks | ✅ 2026-11-28 |
+| `005_private_receipts_and_inbound_replies.sql` | Private receipt storage, payment defaults, stored replies and claim leases | Applied |
+| `006_manager_queue.sql` | Manager access and order transitions | Applied in development |
 
 ---
 
@@ -47,12 +52,12 @@ It is a **separate app** from the main SmartDine QR ordering app. It shares the 
 **Blocking real customers**
 1. **WhatsApp is not connected and has never been tested live.** No Meta app credentials, no public HTTPS URL. `META_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` are blank.
 2. **COD manager alerts are only logged** until WhatsApp credentials exist, so the restaurant would not hear about COD orders.
-3. **Payment screenshots are publicly readable** (`agent-receipts` is a public bucket and links are sent in plain text). Needs a private bucket + signed URLs.
-4. **No way to verify payment or move an order forward.** Nothing sets `payment_status = verified` or `order_status = preparing/dispatched/delivered`, and the customer is never notified of progress.
-5. **Personal bank account and phone number are column defaults in `002_orders_and_payments.sql`.** Needs a new migration to drop those defaults (the live restaurant row itself is intended).
+3. **Verify receipt privacy on a live Meta test number.** Migration 005 is applied. Existing restaurant rows and previously public links still need review.
+4. **Verify WhatsApp progress notifications.** The browser manager queue works in development. Test customer messages for payment approval, dispatch and delivery on WhatsApp.
+5. Review existing restaurant rows for inherited payment defaults before taking orders. Migration 005 preserves configured values.
 
 **Important**
-6. Voice notes, locations and other message types get **no reply** (silently ignored). Voice notes are common with customers.
+6. Voice notes, locations and other unsupported messages receive a request to type the message; native handling is still pending.
 7. Human handoff only flags the conversation (`status = human`); there is no manager inbox and no way to hand the chat back to the bot.
 8. If Gemini fails *midway* through a turn (after a tool changed the cart), a retry can repeat that tool call. Rare; full turn-level idempotency is not built.
 9. The webhook does all the work before responding (a turn takes ~6–17 s). Fine locally; check the host's function time limit before deploying, or move processing to a background job.
@@ -70,10 +75,10 @@ It is a **separate app** from the main SmartDine QR ordering app. It shares the 
 ## 4. Next steps (in order)
 
 1. **Decide where the agent lives**: its own repository (recommended; `git subtree split --prefix=smartdine-agent` keeps history) or a long-lived branch.
-2. **Privacy fixes**: private receipts bucket with signed URLs; migration `005` dropping personal column defaults.
+2. **Verify private receipt access** and review existing tenant payment settings.
 3. **Connect WhatsApp**: create Meta app + test number, set the four env vars, expose port 3001 over HTTPS (ngrok / Cloudflare Tunnel), verify `GET /api/webhooks/whatsapp`, then test end to end: ordering, address, both payment methods, receipt image, duplicate/retry behaviour.
-4. **Owner commands over WhatsApp**: manager replies `APPROVE 12`, `REJECT 12`, `DISPATCH 12`, `DELIVERED 12` → update the order and message the customer. Only accept these from `manager_phone`.
-5. **Reply to unsupported messages** (voice note, location, sticker) with a short "please type your message" reply.
+4. **Verify manager updates on WhatsApp.** The browser demo has been checked locally. WhatsApp manager commands remain a future feature.
+5. Test the fallback reply for voice notes, locations and stickers with Meta.
 6. **Tests in the repo**: add Vitest, port the order and webhook tests, run them in CI.
 7. **Deploy** (e.g. Vercel) and point the Meta webhook at it; move processing to a background job if the time limit is too short.
 8. **Manager inbox / hand back to bot**, then **multi-restaurant** support.
@@ -106,3 +111,18 @@ npm run dev          # http://localhost:3001
 - New database changes go in a **new** numbered file in `sql/`; never edit an applied migration. Record it in the table above.
 - Money: use `roundMoney` / `cartSubtotal` from `cart.ts`.
 - Commit style: `type(scope): summary`, e.g. `fix(agent): …`. Test before committing.
+
+
+## Manager queue
+
+Open `http://localhost:3001/manager`. Apply `sql/006_manager_queue.sql` after 005. Set `SUPABASE_PUBLISHABLE_KEY` in the agent's `.env.local` to the publishable (or legacy anon) key from the same Supabase project and restart the agent. Use an existing Supabase Auth email/password account or create one under Authentication → Users. Grant that user's UUID access to the agent restaurant using the SQL Editor:
+
+```sql
+insert into public.agent_restaurant_managers (restaurant_id, user_id)
+values ('YOUR_AGENT_RESTAURANT_UUID', 'YOUR_AUTH_USER_UUID')
+on conflict do nothing;
+```
+
+Order #2 should appear in Pending payment verification if it still has status `verification_pending`. Browser demo receipts have no stored screenshot. For a test order, approve or reject it, then dispatch and deliver an approved order. Use live transfer approval only after checking the bank transaction. WhatsApp orders get a customer update when Meta sending is configured; if delivery fails, the manager queue reports it so staff can follow up. Automatic notification retries and live WhatsApp verification remain pending.
+
+The web demo restores recent chat messages in the same browser and automatically shows payment verification, dispatch and delivery as chat messages. A page refresh was verified locally. Conversations from before the browser began saving its demo ID remain in Supabase.

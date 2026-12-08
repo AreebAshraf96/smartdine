@@ -6,13 +6,13 @@ This is a **separate Next.js application inside the existing SmartDine repositor
 
 ## What works in this scaffold
 
-- Local conversational AI chat using OpenAI and server-side function tools.
+- Local conversational AI chat using Google Gemini and server-side tools.
 - Restaurant-scoped menu lookup from `agent_menu_items`.
 - Draft cart: add/remove items, view subtotal, hold and resume later.
 - Conversation history stored in Supabase, separated per restaurant, channel and customer ID.
 - Human handoff flag (manager inbox is **not yet built**).
 - WhatsApp Cloud API GET verification, signed POST webhook and outgoing text messages once you connect Meta credentials.
-- No online payments or actual order placement. Customer drafts are **not kitchen orders**.
+- Checkout creates agent orders for cash on delivery or manual bank transfer.
 
 ## Folder layout
 
@@ -25,7 +25,7 @@ smartdine/                       # existing QR ordering app (leave unchanged)
         api/chat/
         api/webhooks/whatsapp/
       components/AgentDemo.tsx
-      lib/agent.ts               # OpenAI agent + tool dispatch
+      lib/agent.ts               # Gemini agent + tool dispatch
       lib/db.ts                  # tenant-aware Supabase connection
       lib/whatsapp.ts            # Meta verification + sending
       types/
@@ -42,9 +42,9 @@ npm install
 Copy-Item .env.example .env.local
 ```
 
-Open `.env.local` and set `OPENAI_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `AGENT_RESTAURANT_ID`.
+Open `.env.local` and set `GEMINI_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `AGENT_RESTAURANT_ID`.
 
-Run `sql/001_agent.sql` in your development Supabase project. Create an entry in `agent_restaurants`, copy its UUID into `AGENT_RESTAURANT_ID`, then create a few `agent_menu_items` under that UUID. Start:
+Apply `sql/001_agent.sql` through `sql/005_private_receipts_and_inbound_replies.sql` in numeric order in your development Supabase project, skipping migrations already applied. Create an entry in `agent_restaurants`, copy its UUID into `AGENT_RESTAURANT_ID`, then create a few `agent_menu_items` under that UUID. Start:
 
 ```powershell
 npm run typecheck
@@ -74,4 +74,4 @@ Every home restaurant should have its own `agent_restaurants` record and menu. T
 5. Delivery/pickup choice, fees, business hours, cancellations and order tracking.
 6. Agent observability, evaluation, safety tests and opt-in customer data retention policies.
 
-Never expose the Supabase service role key or the OpenAI API key in browser code or GitHub.
+Never expose the Supabase service role key or the Gemini API key in browser code or GitHub.

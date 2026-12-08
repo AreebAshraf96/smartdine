@@ -9,11 +9,29 @@ import {
 } from "react";
 
 import ThemeToggle from "./ThemeToggle";
+import { DELIVERED_ORDER_MESSAGE, DISPATCHED_ORDER_MESSAGE, VERIFIED_ORDER_MESSAGE } from "@/lib/orderConfirmation";
 
 type Message = {
   role: "customer" | "agent";
   text: string;
 };
+
+type OrderStatus = {
+  order_number: number;
+  payment_status: string;
+  order_status: string;
+};
+
+async function loadChat(customerRef: string, action: "resume" | "status", signal: AbortSignal) {
+  const response = await fetch("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ customerRef, action }),
+    signal,
+  });
+  if (!response.ok) throw new Error("Unable to load conversation");
+  return response.json() as Promise<{ messages?: Message[]; order: OrderStatus | null }>;
+}
 
 export default function AgentDemo() {
   const [customerRef, setCustomerRef] =
@@ -21,6 +39,8 @@ export default function AgentDemo() {
 
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [order, setOrder] = useState<OrderStatus | null>(null);
+  const [historyError, setHistoryError] = useState("");
 
   const [messages, setMessages] = useState<Message[]>([
     {
@@ -32,12 +52,53 @@ export default function AgentDemo() {
 
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  // Generate ID only after the component mounts
-  // in the browser. This avoids the Next.js
-  // prerendering error with crypto.randomUUID().
   useEffect(() => {
-    setCustomerRef(`demo-${crypto.randomUUID()}`);
+    const key = "smartdine-agent-web-demo";
+    let ref = `demo-${crypto.randomUUID()}`;
+    try {
+      ref = localStorage.getItem(key) || ref;
+      localStorage.setItem(key, ref);
+    } catch {
+      // Chat remains available when browser storage is disabled.
+    }
+
+    const controller = new AbortController();
+    async function resume() {
+      try {
+        const data = await loadChat(ref, "resume", controller.signal);
+        if (!controller.signal.aborted) {
+          setMessages(previous => [...previous, ...(data.messages ?? [])]);
+          setOrder(data.order);
+        }
+      } catch {
+        if (!controller.signal.aborted) setHistoryError("Could not restore chat history. Refresh to retry.");
+      } finally {
+        if (!controller.signal.aborted) setCustomerRef(ref);
+      }
+    }
+    void resume();
+    return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    if (!customerRef || busy) return;
+    const ref = customerRef;
+    const controller = new AbortController();
+    async function refreshOrder() {
+      try {
+        const data = await loadChat(ref, "status", controller.signal);
+        if (!controller.signal.aborted) setOrder(data.order);
+      } catch {
+        // Keep the last known status until the next refresh.
+      }
+    }
+    void refreshOrder();
+    const timer = window.setInterval(() => void refreshOrder(), 2000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [customerRef, busy]);
 
   // Scroll to the latest message
   useEffect(() => {
@@ -45,7 +106,7 @@ export default function AgentDemo() {
       behavior: "smooth",
       block: "end",
     });
-  }, [messages, busy]);
+  }, [messages, busy, order?.payment_status, order?.order_status]);
 
   async function send(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
@@ -131,11 +192,11 @@ export default function AgentDemo() {
         body: JSON.stringify({
           customerRef,
           action: "upload_receipt",
-          imageUrl: "https://demo.smartdine.com/receipts/bank_transfer_receipt.jpg",
         }),
       });
 
       const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Unable to record demo receipt.");
 
       setMessages((previous) => [
         ...previous,
@@ -144,21 +205,30 @@ export default function AgentDemo() {
           text:
             typeof data.reply === "string"
               ? data.reply
-              : "Screenshot received! Our team is verifying it.",
+              : "Demo receipt recorded.",
         },
       ]);
-    } catch {
+    } catch (error) {
       setMessages((previous) => [
         ...previous,
         {
           role: "agent",
-          text: "Failed to upload screenshot. Please try again.",
+          text: error instanceof Error ? error.message : "Unable to record demo receipt.",
         },
       ]);
     } finally {
       setBusy(false);
     }
   }
+
+  const orderMessages: Message[] = [];
+  if (order) {
+    const addUpdate = (text: string) => orderMessages.push({ role: "agent", text: `Order #${order.order_number}. ${text}` });
+    if (order.payment_status === "verified") addUpdate(VERIFIED_ORDER_MESSAGE);
+    if (order.order_status === "dispatched" || order.order_status === "delivered") addUpdate(DISPATCHED_ORDER_MESSAGE);
+    if (order.order_status === "delivered") addUpdate(DELIVERED_ORDER_MESSAGE);
+  }
+  const visibleMessages = [...messages, ...orderMessages];
 
   return (
     <section
@@ -205,6 +275,12 @@ export default function AgentDemo() {
           Draft orders do not charge customers
           or enter the kitchen.
         </p>
+        {historyError && <p role="alert">{historyError}</p>}
+        {order && <p role="status" style={{ fontSize: 14 }}>
+          <strong>Order #{order.order_number}</strong>
+          {" · "}{order.order_status.replaceAll("_", " ")}
+          {" · "}{order.payment_status === "verified" ? "Payment verified" : order.payment_status.replaceAll("_", " ")}
+        </p>}
       </header>
 
       <div
@@ -220,7 +296,7 @@ export default function AgentDemo() {
           gap: 12,
         }}
       >
-        {messages.map((message, index) => (
+        {visibleMessages.map((message, index) => (
           <div
             key={index}
             style={{

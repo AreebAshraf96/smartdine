@@ -1,11 +1,13 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 
 import { answerMessage } from "@/lib/agent";
-import { db } from "@/lib/db";
+import { db, restaurantId } from "@/lib/db";
 import {
   claimInboundEvent,
   markInboundEventProcessed,
   releaseInboundEvent,
+  saveInboundReply,
 } from "@/lib/inboundEvents";
 import { getManagerPhone } from "@/lib/restaurant";
 import {
@@ -65,6 +67,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
   }
 
+  if (messages.length && (!process.env.WHATSAPP_ACCESS_TOKEN || !process.env.WHATSAPP_PHONE_NUMBER_ID)) {
+    return NextResponse.json({ error: "WhatsApp sending is not configured" }, { status: 503 });
+  }
+
   let needsRetry = false;
   for (const message of messages) {
     if ((await processMessage(message)) === "retry") needsRetry = true;
@@ -90,40 +96,40 @@ async function processMessage(message: IncomingMessage): Promise<Outcome> {
   let claim;
   try {
     claim = await claimInboundEvent(PROVIDER, id);
-  } catch (err) {
-    console.error(`Could not claim WhatsApp message ${id}; asking Meta to retry`, err);
+  } catch (error) {
+    console.error("Could not claim WhatsApp message", id, error);
     return "retry";
   }
-  if (claim === "already_processed") return "done";
-  if (claim === "in_progress") return "retry";
+  if (claim.state !== "claimed") return claim.state === "already_processed" ? "done" : "retry";
 
   try {
-    await handleMessage(message, from);
-  } catch (err) {
-    console.error(`WhatsApp message ${id} failed; releasing it so Meta retries`, err);
-    await releaseInboundEvent(PROVIDER, id);
+    let reply = claim.reply;
+    if (reply === null) {
+      reply = await handleMessage(message, from);
+      await saveInboundReply(PROVIDER, id, claim.token, reply);
+    }
+    await sendWhatsApp(from, reply, { required: true });
+    await markInboundEventProcessed(PROVIDER, id, claim.token);
+    return "done";
+  } catch (error) {
+    console.error("WhatsApp message needs a retry", id, error);
+    try {
+      await releaseInboundEvent(PROVIDER, id, claim.token);
+    } catch (releaseError) {
+      console.error("Could not release WhatsApp message claim", id, releaseError);
+    }
     return "retry";
   }
-
-  await markInboundEventProcessed(PROVIDER, id);
-  return "done";
 }
 
 async function handleMessage(message: IncomingMessage, from: string) {
-  if (message.type === "text" && message.text?.body) {
-    const result = await answerMessage({
-      channel: "whatsapp",
-      customerRef: from,
-      text: message.text.body,
-    });
-    await sendWhatsApp(from, result.reply);
-    return;
+  if (message.type === "text" && message.text?.body?.trim()) {
+    return (await answerMessage({
+      channel: "whatsapp", customerRef: from, text: message.text.body,
+    })).reply;
   }
-
-  if (message.type === "image" && message.image?.id) {
-    await handlePaymentReceipt(from, message.image.id);
-  }
-  // Other message types (audio, location, ...) are not supported yet.
+  if (message.type === "image" && message.image?.id) return handlePaymentReceipt(from, message.image.id);
+  return "Please type your message so I can help. If you are paying by bank transfer, send your payment screenshot as an image.";
 }
 
 /** Treats an image as a payment screenshot for the customer's latest transfer order. */
@@ -134,8 +140,10 @@ async function handlePaymentReceipt(customerRef: string, mediaId: string) {
   // clearer screenshot, still reaches the same order.
   const { data: order, error: lookupError } = await database
     .from("agent_orders")
-    .select("id, order_number, total_amount, restaurant_id, delivery_address, customer_name, customer_phone")
+    .select("id, order_number, total_amount, restaurant_id, delivery_address, customer_name, customer_phone, agent_conversations!inner(channel)")
     .eq("customer_ref", customerRef)
+    .eq("restaurant_id", restaurantId())
+    .eq("agent_conversations.channel", "whatsapp")
     .in("payment_status", ["pending_transfer", "verification_pending"])
     .order("created_at", { ascending: false })
     .limit(1)
@@ -146,52 +154,43 @@ async function handlePaymentReceipt(customerRef: string, mediaId: string) {
   }
 
   if (!order) {
-    await sendWhatsApp(
-      customerRef,
-      "We received your image! If you are ordering food, please let us know what dishes you would like from our menu."
-    );
-    return;
+    return "We received your image, but couldn't find a pending transfer order for this chat.";
   }
 
-  const receiptUrl = await storeReceipt(order.id, mediaId);
-
-  const { error: updateError } = await database
+  const path = await storeReceipt(order.id, mediaId);
+  if (!path) return "Please send a JPEG, PNG, or WebP screenshot under 5 MB.";
+  const { data: updated, error: updateError } = await database
     .from("agent_orders")
     .update({
       payment_status: "verification_pending",
-      receipt_image_url: receiptUrl ?? `meta_media_id:${mediaId}`,
+      receipt_storage_path: path,
+      receipt_image_url: null,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", order.id);
+    .eq("id", order.id)
+    .eq("restaurant_id", order.restaurant_id)
+    .in("payment_status", ["pending_transfer", "verification_pending"])
+    .select("id")
+    .maybeSingle();
 
-  if (updateError) {
-    throw new Error(`Saving receipt for order #${order.order_number} failed: ${updateError.message}`);
-  }
+  if (updateError) throw updateError;
+  if (!updated) return "This payment is no longer awaiting a receipt. Please contact the restaurant if you need help.";
 
-  await alertManagerOfReceipt(order, receiptUrl);
-
-  await sendWhatsApp(
-    customerRef,
-    `Thank you! We have received your payment screenshot for Order #${order.order_number} (PKR ${order.total_amount}).\n\n` +
-      "Our kitchen team is verifying the receipt and will dispatch your food shortly!"
-  );
+  const { data: signed, error: linkError } = await database.storage.from(RECEIPT_BUCKET).createSignedUrl(path, 3600);
+  if (linkError || !signed?.signedUrl) throw new Error("Could not create a private receipt link");
+  await alertManagerOfReceipt(order, signed.signedUrl);
+  return `We received your payment screenshot for Order #${order.order_number}. The restaurant still needs to verify the payment.`;
 }
 
-/** Copies the image into Supabase Storage. Returns null if that fails; the Meta media ID is kept instead. */
-async function storeReceipt(orderId: string, mediaId: string): Promise<string | null> {
-  try {
-    const { buffer, mimeType } = await downloadWhatsAppMedia(mediaId);
-    const storage = db().storage.from(RECEIPT_BUCKET);
-    const fileName = `receipts/${orderId}_${Date.now()}.jpg`;
-
-    const { error } = await storage.upload(fileName, buffer, { contentType: mimeType, upsert: true });
-    if (error) throw error;
-
-    return storage.getPublicUrl(fileName).data?.publicUrl ?? fileName;
-  } catch (err) {
-    console.error(`Could not store receipt image for order ${orderId}`, err);
-    return null;
-  }
+async function storeReceipt(orderId: string, mediaId: string) {
+  const { buffer, mimeType } = await downloadWhatsAppMedia(mediaId);
+  const extension = new Map([["image/jpeg", "jpg"], ["image/png", "png"], ["image/webp", "webp"]]).get(mimeType);
+  if (!extension || buffer.byteLength > 5 * 1024 * 1024) return null;
+  const fileId = createHash("sha256").update(mediaId).digest("hex");
+  const path = `receipts/${orderId}/${fileId}.${extension}`;
+  const result = await db().storage.from(RECEIPT_BUCKET).upload(path, buffer, { contentType: mimeType, upsert: true });
+  if (result.error) throw result.error;
+  return path;
 }
 
 async function alertManagerOfReceipt(
@@ -203,26 +202,17 @@ async function alertManagerOfReceipt(
     customer_name: string | null;
     customer_phone: string;
   },
-  receiptUrl: string | null
+  receiptUrl: string
 ) {
   const message =
     `🚨 *PAYMENT RECEIPT RECEIVED (#${order.order_number})*\n\n` +
     `*Customer:* ${order.customer_name || order.customer_phone}\n` +
     `*Amount to Verify:* PKR ${order.total_amount}\n` +
     `*Address:* ${order.delivery_address}\n` +
-    `*Receipt Screenshot:* ${receiptUrl ?? "Received on WhatsApp"}\n\n` +
+    `*Receipt Screenshot (expires in 1 hour):* ${receiptUrl}\n\n` +
     "Please check your bank app and dispatch the order!";
 
-  try {
-    const managerPhone = await getManagerPhone(order.restaurant_id);
-    if (managerPhone) {
-      await sendWhatsApp(managerPhone, message);
-    } else {
-      console.error(
-        `Receipt for order #${order.order_number} received but restaurant ${order.restaurant_id} has no manager_phone to alert`
-      );
-    }
-  } catch (err) {
-    console.error(`Failed to alert manager about receipt for order #${order.order_number}`, err);
-  }
+  const managerPhone = await getManagerPhone(order.restaurant_id);
+  if (!managerPhone) throw new Error("Receipt manager phone is not configured");
+  await sendWhatsApp(managerPhone, message, { required: true });
 }

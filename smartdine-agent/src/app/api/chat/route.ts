@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { answerMessage } from "@/lib/agent";
-import { db } from "@/lib/db";
+import { db, restaurantId } from "@/lib/db";
+
+const privateHeaders = { "Cache-Control": "private, no-store" };
+const demoRef = /^demo-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 // Deliberately development-only: public chat requires abuse prevention and identity/session verification.
 export async function POST(req: Request) {
@@ -30,44 +33,71 @@ export async function POST(req: Request) {
     const record = body as Record<string, unknown>;
     const customerRef = record.customerRef;
 
-    if (typeof customerRef !== "string") {
+    if (typeof customerRef !== "string" || !demoRef.test(customerRef)) {
       return NextResponse.json({ error: "Invalid customerRef" }, { status: 400 });
+    }
+
+    if (record.action === "resume" || record.action === "status") {
+      const database = db();
+      const { data: conversation, error } = await database.from("agent_conversations")
+        .select("id")
+        .eq("restaurant_id", restaurantId())
+        .eq("channel", "web")
+        .eq("customer_ref", customerRef)
+        .maybeSingle();
+      if (error) throw error;
+      if (!conversation) return NextResponse.json({ messages: [], order: null }, { headers: privateHeaders });
+
+      const { data: order, error: orderError } = await database.from("agent_orders")
+        .select("order_number, payment_status, order_status")
+        .eq("conversation_id", conversation.id)
+        .order("created_at", { ascending: false }).order("id", { ascending: false })
+        .limit(1).maybeSingle();
+      if (orderError) throw orderError;
+      if (record.action === "status") return NextResponse.json({ order }, { headers: privateHeaders });
+
+      const { data: messages, error: messageError } = await database.from("agent_messages")
+        .select("role, body")
+        .eq("conversation_id", conversation.id)
+        .order("created_at", { ascending: false }).order("id", { ascending: false })
+        .limit(100);
+      if (messageError) throw messageError;
+      return NextResponse.json({
+        messages: (messages ?? []).reverse().map(message => ({
+          role: message.role === "user" ? "customer" : "agent", text: message.body,
+        })),
+        order,
+      }, { headers: privateHeaders });
     }
 
     // Handle demo receipt upload action
     if (record.action === "upload_receipt") {
       const database = db();
-      const { data: latestOrder } = await database
+      const tenant = restaurantId();
+      const { data: latestOrder, error } = await database
         .from("agent_orders")
-        .select("id, order_number, total_amount, delivery_address")
+        .select("id, order_number, agent_conversations!inner(channel)")
+        .eq("restaurant_id", tenant)
+        .eq("agent_conversations.channel", "web")
         .eq("customer_ref", customerRef)
         .eq("payment_status", "pending_transfer")
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();
-
-      if (latestOrder) {
-        await database
-          .from("agent_orders")
-          .update({
-            payment_status: "verification_pending",
-            receipt_image_url:
-              typeof record.imageUrl === "string"
-                ? record.imageUrl
-                : "https://demo-receipt.jpg",
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", latestOrder.id);
-
-        return NextResponse.json({
-          reply: `Thank you! We have received your payment screenshot for Order #${latestOrder.order_number} (PKR ${latestOrder.total_amount}). Our kitchen team is verifying the receipt and will dispatch your food to ${latestOrder.delivery_address} shortly!`,
-          receiptUploaded: true,
-        });
+      if (error) throw error;
+      if (!latestOrder) {
+        return NextResponse.json({ error: "No web demo order is awaiting a transfer receipt" }, { status: 404 });
       }
 
+      const result = await database.from("agent_orders")
+        .update({ payment_status: "verification_pending", updated_at: new Date().toISOString() })
+        .eq("id", latestOrder.id).eq("restaurant_id", tenant).eq("payment_status", "pending_transfer")
+        .select("id").maybeSingle();
+      if (result.error) throw result.error;
+      if (!result.data) return NextResponse.json({ error: "Order payment status already changed" }, { status: 409 });
+
       return NextResponse.json({
-        reply:
-          "Payment screenshot received! Our kitchen team is reviewing it. If you need any assistance with your order, please let us know.",
+        reply: `Demo receipt recorded for Order #${latestOrder.order_number}. Payment verification is pending.`,
         receiptUploaded: true,
       });
     }

@@ -10,12 +10,13 @@ export function validMetaSignature(raw: string, signature: string | null) {
   return timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(received, "hex"));
 }
 
-export async function sendWhatsApp(to: string, text: string) {
+export async function sendWhatsApp(to: string, text: string, options: { required?: boolean } = {}) {
   const token = process.env.WHATSAPP_ACCESS_TOKEN;
   const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
   const version = process.env.WHATSAPP_GRAPH_API_VERSION ?? "v23.0";
   if (!token || !phoneId) {
-    console.warn("WhatsApp credentials not set; skipping WhatsApp message to", to);
+    if (options.required) throw new Error("WhatsApp sending is not configured");
+    console.warn("WhatsApp credentials not set; skipping message");
     return;
   }
   const response = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(phoneId)}/messages`, {
