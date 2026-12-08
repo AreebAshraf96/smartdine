@@ -90,8 +90,8 @@ export async function answerMessage(input: {
 
   const turn = await runToolLoop(messages, ctx);
   const finalReply =
-    turn.reply ||
     turn.orderConfirmation ||
+    turn.reply ||
     (await fallbackReply(restaurant, ctx, turn.toolsExecuted));
 
   // The customer's message is saved only once the turn succeeds. If the turn
@@ -220,7 +220,8 @@ async function runToolLoop(
     for (const call of message.tool_calls) {
       if (call.type !== "function") continue;
       const output = await runToolSafely(call.function.name, call.function.arguments, ctx);
-      orderConfirmation = successfulOrderMessage(output) ?? orderConfirmation;
+      orderConfirmation = successfulOrderMessage(output);
+      if (orderConfirmation) return { reply: "", toolsExecuted, orderConfirmation };
       messages.push({
         role: "tool",
         tool_call_id: call.id,

@@ -44,6 +44,57 @@ async function getAccess(request: Request) {
   return { ids, error: null };
 }
 
+type Db = ReturnType<typeof getSupabaseAdmin>;
+
+/**
+ * Adds what staff need to collect cash at the right table: the items
+ * ordered, the table number and any special instructions.
+ */
+async function withOrderDetails<T extends { order_id: string }>(db: Db, payments: T[]) {
+  if (payments.length === 0) return [];
+  const orderIds = payments.map((payment) => payment.order_id);
+
+  const [items, orders] = await Promise.all([
+    db.from("order_items")
+      .select("order_id, item_name, quantity, unit_price, special_instructions")
+      .in("order_id", orderIds)
+      .order("created_at", { ascending: true }),
+    db.from("orders")
+      .select("id, special_instructions, table_session_id")
+      .in("id", orderIds),
+  ]);
+  if (items.error) throw items.error;
+  if (orders.error) throw orders.error;
+
+  const sessionIds = (orders.data ?? []).map((order) => order.table_session_id).filter(Boolean);
+  const sessions = sessionIds.length
+    ? await db.from("table_sessions").select("id, table_id").in("id", sessionIds)
+    : { data: [], error: null };
+  if (sessions.error) throw sessions.error;
+
+  const tableIds = (sessions.data ?? []).map((session) => session.table_id).filter(Boolean);
+  const tables = tableIds.length
+    ? await db.from("restaurant_tables").select("id, table_number").in("id", tableIds)
+    : { data: [], error: null };
+  if (tables.error) throw tables.error;
+
+  return payments.map((payment) => {
+    const order = orders.data?.find((o) => o.id === payment.order_id);
+    const session = sessions.data?.find((s) => s.id === order?.table_session_id);
+    const table = tables.data?.find((t) => t.id === session?.table_id);
+    return {
+      ...payment,
+      table_number: table?.table_number ?? null,
+      special_instructions: order?.special_instructions ?? null,
+      items: (items.data ?? [])
+        .filter((item) => item.order_id === payment.order_id)
+        .map(({ item_name, quantity, unit_price, special_instructions }) => ({
+          item_name, quantity, unit_price, special_instructions,
+        })),
+    };
+  });
+}
+
 export async function GET(request: Request) {
   try {
     const access = await getAccess(request);
@@ -52,21 +103,20 @@ export async function GET(request: Request) {
 
     const db = getSupabaseAdmin();
 
-    const { data, error } = await db
-      .from("order_payment_choices")
-      .select(
-        "id, order_id, restaurant_id, method, status, subtotal, tip_amount, total_amount, created_at"
-      )
+    const load = (relation: string) => db.from(relation)
+      .select("id, order_id, restaurant_id, method, status, subtotal, tip_amount, total_amount, created_at")
       .in("restaurant_id", access.ids)
       .eq("method", "pay_waiter")
       .eq("status", "pending")
       .order("created_at", { ascending: true })
       .limit(100);
-
+    const pending = await load("smartdine_pending_cash_payments");
+    const { data, error } = pending.error?.code === "PGRST205" || pending.error?.code === "42P01"
+      ? await load("order_payment_choices") : pending;
     if (error) throw error;
 
     return NextResponse.json(
-      { payments: data ?? [] },
+      { payments: await withOrderDetails(db, data ?? []) },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {

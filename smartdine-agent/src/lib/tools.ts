@@ -106,7 +106,7 @@ export const toolDefinitions: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   ),
   defineTool(
     "create_order",
-    "Place the customer's order once they have given a delivery address and chosen a payment method ('online_transfer' or 'cod'). Adds the restaurant's delivery fee, records the order, clears the cart and returns the order number and payment details. Only tell the customer the order is placed if this returns success: true.",
+    "Place an explicitly requested order once all items and quantities are clear and the customer has provided a usable delivery address and payment method ('online_transfer' or 'cod'). Adds the restaurant's delivery fee, records the order, clears the cart and returns the order number and payment details. Only tell the customer the order is placed if this returns success: true.",
     {
       type: "object",
       properties: {
@@ -120,6 +120,7 @@ export const toolDefinitions: OpenAI.Chat.Completions.ChatCompletionTool[] = [
           description:
             "Payment method chosen by the customer: 'online_transfer' (Bank/Raast/EasyPaisa) or 'cod' (Cash on Delivery).",
         },
+        reply_language: { type: "string", enum: ["english", "roman_urdu", "urdu"], description: "The customer’s established conversation language and script." },
         customer_name: {
           type: "string",
           description: "Customer name if known or provided in chat.",
@@ -398,7 +399,7 @@ const createOrder: ToolHandler = async (args, ctx) => {
     delivery_fee: order.deliveryFee,
     total_amount: order.totalAmount,
     delivery_address: order.deliveryAddress,
-    customer_message: orderConfirmationMessage(order, ctx.restaurant.currency),
+    customer_message: orderConfirmationMessage(order, ctx.restaurant.currency, args.reply_language),
   };
 
   if (!order.bankDetails) {
@@ -422,14 +423,37 @@ const createOrder: ToolHandler = async (args, ctx) => {
 };
 
 /** Customer-facing confirmation, also used if the model returns no text. */
-function orderConfirmationMessage(order: PlacedOrder, currency: string): string {
+function orderConfirmationMessage(order: PlacedOrder, currency: string, language: unknown): string {
+  const total = `${currency} ${order.totalAmount}`;
+  const bank = order.bankDetails;
+
+  if (language === "roman_urdu") {
+    if (!bank) return `Ji, aap ka order #${order.orderNumber} confirm ho gaya. Delivery par ${total} rider ko de dijiyega. Address: ${order.deliveryAddress}`;
+    return [
+      `Ji, order #${order.orderNumber} lag gaya. Delivery mila kar total ${total} hai.`,
+      `Account title: ${bank.accountTitle}`,
+      `Account number: ${bank.accountNumber}`,
+      `Bank / wallet: ${bank.bankName}`,
+      "Transfer ke baad screenshot yahin bhej dein, please. Team payment check kar legi.",
+    ].join("\n");
+  }
+
+  if (language === "urdu") {
+    if (!bank) return `آپ کا آرڈر #${order.orderNumber} کنفرم ہو گیا ہے۔ ڈیلیوری پر رائیڈر کو ${total} ادا کر دیجیے۔ پتہ: ${order.deliveryAddress}`;
+    return [
+      `آپ کا آرڈر #${order.orderNumber} درج ہو گیا ہے۔ ڈیلیوری سمیت کل رقم ${total} ہے۔`,
+      `اکاؤنٹ کا نام: ${bank.accountTitle}`,
+      `اکاؤنٹ نمبر: ${bank.accountNumber}`,
+      `بینک / والٹ: ${bank.bankName}`,
+      "رقم بھیجنے کے بعد اسکرین شاٹ یہیں بھیج دیجیے۔ ہماری ٹیم ادائیگی چیک کرے گی۔",
+    ].join("\n");
+  }
   const amounts = `${currency} ${order.totalAmount} (Items: ${order.subtotal} + Delivery: ${order.deliveryFee})`;
 
-  if (!order.bankDetails) {
+  if (!bank) {
     return `Your order #${order.orderNumber} is confirmed for Cash on Delivery! Please pay the rider ${amounts} on delivery to ${order.deliveryAddress}.`;
   }
 
-  const bank = order.bankDetails;
   return [
     `Your order #${order.orderNumber} has been placed. Please transfer ${amounts} to:`,
     `Account Title: ${bank.accountTitle}`,

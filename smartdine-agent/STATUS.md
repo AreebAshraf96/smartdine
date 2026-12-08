@@ -123,6 +123,24 @@ values ('YOUR_AGENT_RESTAURANT_UUID', 'YOUR_AUTH_USER_UUID')
 on conflict do nothing;
 ```
 
-Order #2 should appear in Pending payment verification if it still has status `verification_pending`. Browser demo receipts have no stored screenshot. For a test order, approve or reject it, then dispatch and deliver an approved order. Use live transfer approval only after checking the bank transaction. WhatsApp orders get a customer update when Meta sending is configured; if delivery fails, the manager queue reports it so staff can follow up. Automatic notification retries and live WhatsApp verification remain pending.
+Order #2 should appear in Pending payment verification if it still has status `verification_pending`. Browser demo receipts have no stored screenshot. For a test order, approve or reject it, then dispatch and deliver an approved order. Use live transfer approval only after checking the bank transaction. Manage WhatsApp orders through the main SmartDine Orders tab. When Meta sending is configured, that dashboard sends customer updates and reports delivery failures. Automatic notification retries and live WhatsApp verification remain pending.
 
 The web demo restores recent chat messages in the same browser and automatically shows payment verification, dispatch and delivery as chat messages. A page refresh was verified locally. Conversations from before the browser began saving its demo ID remain in Supabase.
+
+The ordering prompt now handles conversational English, Urdu and Roman Urdu, asks about ambiguous items or missing delivery details, and accepts complete orders in a single message. Menu and cart lookups reject ambiguous partial names. Successful checkout uses a confirmation in the selected language with database totals.
+
+
+## WhatsApp orders in the SmartDine staff dashboard
+
+This feature branch includes current main and the standalone agent. Run both apps against the same Supabase project. Apply agent SQL migrations 001 through 007 in numeric order, skipping files already applied. The main SmartDine schema must also be installed.
+
+Link the agent restaurant to the main SmartDine restaurant as a Supabase administrator. Use the ID from the agent’s AGENT_RESTAURANT_ID, and the destination restaurant’s ID from public.restaurants.
+
+```sql
+insert into public.agent_staff_restaurant_links (agent_restaurant_id, restaurant_id)
+values ('YOUR_AGENT_RESTAURANT_UUID', 'YOUR_SMARTDINE_RESTAURANT_UUID');
+```
+
+Open `/staff/manager` on the root SmartDine app and select **Orders**. WhatsApp receipts awaiting verification, paid transfers, and cash-on-delivery orders appear alongside QR orders as WhatsApp cards. An unpaid transfer is labeled Awaiting transfer receipt and cannot be dispatched until verified. The browser agent demo orders stay in the agent demo queue.
+
+For customer notifications, configure the root app with the same `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and optional `WHATSAPP_GRAPH_API_VERSION` as the agent. Live delivery and a Meta test order still need verification. WhatsApp payments and delivery addresses remain in the agent tables; QR financial reports and inventory continue to use their own records.

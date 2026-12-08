@@ -71,20 +71,20 @@ export async function GET(request: Request) {
     const id = new URL(request.url).searchParams.get("receipt");
     if (id) {
       if (!uuid.test(id)) return reply({ error: "Invalid order" }, 400);
-      const { data, error } = await database.from("agent_orders").select("receipt_storage_path")
-        .eq("restaurant_id", tenant).eq("id", id).maybeSingle();
+      const { data, error } = await database.from("agent_orders").select("receipt_storage_path, agent_conversations!inner(channel)")
+        .eq("restaurant_id", tenant).eq("id", id).neq("agent_conversations.channel", "whatsapp").maybeSingle();
       if (error) throw error;
       if (!data?.receipt_storage_path) return reply({ error: "No uploaded screenshot for this order" }, 404);
       const signed = await database.storage.from("agent-receipts").createSignedUrl(data.receipt_storage_path, 300);
       if (signed.error) throw signed.error;
       return reply({ url: signed.data.signedUrl });
     }
-    const columns = "id,order_number,customer_name,delivery_address,items,total_amount,payment_method,payment_status,order_status,receipt_storage_path";
+    const columns = "id,order_number,customer_name,delivery_address,items,total_amount,payment_method,payment_status,order_status,receipt_storage_path,agent_conversations!inner(channel)";
     const orders = database.from("agent_orders");
     const [pending, recent, restaurant] = await Promise.all([
-      orders.select(columns).eq("restaurant_id", tenant).eq("payment_status", "verification_pending")
+      orders.select(columns).eq("restaurant_id", tenant).neq("agent_conversations.channel", "whatsapp").eq("payment_status", "verification_pending")
         .eq("order_status", "received").order("created_at").limit(100),
-      orders.select(columns).eq("restaurant_id", tenant).neq("payment_status", "verification_pending")
+      orders.select(columns).eq("restaurant_id", tenant).neq("agent_conversations.channel", "whatsapp").neq("payment_status", "verification_pending")
         .order("created_at", { ascending: false }).limit(100),
       database.from("agent_restaurants").select("name,currency").eq("id", tenant).single(),
     ]);
@@ -112,8 +112,14 @@ export async function PATCH(request: Request) {
     if (action === "deliver" && input.paymentConfirmed !== true) {
       return reply({ error: "Confirm delivery and collection of any cash due" }, 400);
     }
-    const { data, error } = await db().rpc("agent_update_managed_order", {
-      tenant_id: restaurantId(), manager_id: auth.userId, target_order: input.id, action,
+    const database = db();
+    const tenant = restaurantId();
+    const order = await database.from("agent_orders").select("id, agent_conversations!inner(channel)")
+      .eq("id", input.id).eq("restaurant_id", tenant).neq("agent_conversations.channel", "whatsapp").maybeSingle();
+    if (order.error) throw order.error;
+    if (!order.data) return reply({ error: "WhatsApp orders are managed in the SmartDine staff dashboard" }, 404);
+    const { data, error } = await database.rpc("agent_update_managed_order", {
+      tenant_id: tenant, manager_id: auth.userId, target_order: input.id, action,
     }).maybeSingle<{ order_number: number; customer_ref: string; channel: string }>();
     if (error) throw error;
     if (!data) return reply({ error: "Order changed or this action is unavailable" }, 409);

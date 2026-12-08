@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { ORDER_TOKEN_HEADER } from "@/lib/orderAccessToken";
 
 type Item = { id: string; item_name: string; quantity: number };
-export default function DishReviewForm({ orderId, qrId, items }: { orderId: string; qrId?: string; items: Item[] }) {
+export default function DishReviewForm({ orderId, orderToken, qrId, items }: { orderId: string; orderToken: string; qrId?: string; items: Item[] }) {
   const [scores, setScores] = useState<Record<string, number>>({});
   const [comments, setComments] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -15,7 +16,7 @@ export default function DishReviewForm({ orderId, qrId, items }: { orderId: stri
     setSaving(true); setMessage("");
     try {
       const res = await fetch("/api/customer/dish-reviews", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json", [ORDER_TOKEN_HEADER]: orderToken },
         body: JSON.stringify({ orderId, qrId, reviews: items.filter(i => scores[i.id]).map(i => ({
           orderItemId: i.id, rating: scores[i.id], comment: comments[i.id] || "",
         })) }),

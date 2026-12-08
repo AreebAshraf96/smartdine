@@ -11,14 +11,23 @@ import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import ManagerMenu from "@/components/ManagerMenu";
 import StaffPayments from "@/components/StaffPayments";
+import StaffReceipts from "@/components/StaffReceipts";
+import StaffOrderExceptions from "@/components/StaffOrderExceptions";
+import StaffReconciliation from "@/components/StaffReconciliation";
+import ThemeToggle from "@/components/ThemeToggle";
+import ManagerQrCodes from "@/components/ManagerQrCodes";
 
-type Tab = "orders" | "calls" | "stock" | "menu" | "payments";
+type Tab = "orders" | "calls" | "stock" | "menu" | "payments" | "qr" | "receipts" | "exceptions" | "reconciliation";
 
 type Order = {
   id: string;
   status: string;
   restaurant_id: string;
-  table_number: string;
+  table_number: string | null;
+  whatsapp?: {
+    number: number; address: string; name: string | null; paymentMethod: string;
+    paymentStatus: string; receiptAvailable: boolean; currency: string;
+  };
   total_amount: number;
   special_instructions: string | null;
   created_at: string;
@@ -45,10 +54,13 @@ type StockItem = {
 
 type Props = {
   view?: "kitchen" | "manager";
+  /** False when embedded in a page that already shows a theme toggle (owner portal). */
+  showThemeToggle?: boolean;
 };
 
 export default function StaffDashboard({
   view = "kitchen",
+  showThemeToggle = true,
 }: Props) {
   const [session, setSession] =
     useState<Session | null>(null);
@@ -70,6 +82,7 @@ export default function StaffDashboard({
 
   const [error, setError] = useState("");
 
+  const [whatsappNotice, setWhatsappNotice] = useState("");
   const [updating, setUpdating] =
     useState<string | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(false);
@@ -106,8 +119,8 @@ export default function StaffDashboard({
   }, [soundEnabled]);
 
 
-  const formatPrice = (value: number) =>
-    `PKR ${value.toLocaleString("en-PK")}`;
+  const formatPrice = (value: number, currency = "PKR") =>
+    `${currency} ${value.toLocaleString("en-PK")}`;
 
   // Authentication initialization
   useEffect(() => {
@@ -347,6 +360,38 @@ export default function StaffDashboard({
     );
   }
 
+  async function changeWhatsAppOrder(order: Order, action: "approve" | "reject" | "dispatch" | "deliver" | "receipt") {
+    if (!session || !order.whatsapp) return;
+    const question = action === "approve" ? "Confirm you checked the transfer in your bank account."
+      : action === "reject" ? "Reject this payment screenshot and ask for a new one?"
+      : action === "deliver" && order.whatsapp.paymentMethod === "cod" ? "Confirm delivery and that you collected the cash."
+      : action === "dispatch" ? "Mark this order as dispatched?"
+      : "Confirm this order has been delivered.";
+    if (action !== "receipt" && !window.confirm(question)) return;
+    const tabWindow = action === "receipt" ? window.open("about:blank", "_blank") : null;
+    if (action === "receipt" && !tabWindow) { setError("Allow pop-ups to view the screenshot."); return; }
+    if (tabWindow) tabWindow.opener = null;
+    setUpdating(order.id);
+    setError("");
+    setWhatsappNotice("");
+    try {
+      const result = await api("/api/staff/orders/whatsapp", session.access_token, {
+        method: "POST", body: JSON.stringify({ id: order.id, action, paymentConfirmed: action === "deliver" }),
+      });
+      if (tabWindow && typeof result.url === "string") {
+        tabWindow.location.href = result.url;
+      } else {
+        if (typeof result.message === "string") setWhatsappNotice(result.message);
+        await loadData(session.access_token, tab);
+      }
+    } catch (error) {
+      tabWindow?.close();
+      setError(error instanceof Error ? error.message : "Unable to update WhatsApp order");
+    } finally {
+      setUpdating(null);
+    }
+  }
+
   // Resolve waiter call
   function resolveCall(call: WaiterCall) {
     return performAction(
@@ -393,7 +438,7 @@ export default function StaffDashboard({
     <main className="min-h-screen bg-gray-50 p-4 text-gray-900 md:p-6">
       <div className="mx-auto max-w-5xl">
         {/* Header */}
-        <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-3 print:hidden">
           <div>
             <h1 className="text-2xl font-bold">
               SmartDine Restaurant Operations
@@ -436,11 +481,13 @@ export default function StaffDashboard({
             >
               Sign Out
             </button>
+
+            {showThemeToggle && <ThemeToggle />}
           </div>
         </header>
 
         {/* Navigation */}
-        <nav className="mb-6 flex flex-wrap gap-2">
+        <nav className="mb-6 flex flex-wrap gap-2 print:hidden">
           <button
             type="button"
             onClick={() => {
@@ -493,10 +540,14 @@ export default function StaffDashboard({
           </button>
         </nav>
 
-        {ownerAccess && <p className="mb-3"><a href="/staff/owner" className="inline-flex rounded-lg border bg-white px-4 py-2 text-sm font-semibold">Owner analytics & reports</a></p>}
-        <nav className="mb-4 flex flex-wrap gap-2">
+        {ownerAccess && <p className="mb-3 print:hidden"><a href="/staff/owner" className="inline-flex rounded-lg border bg-white px-4 py-2 text-sm font-semibold">Owner analytics & reports</a></p>}
+        <nav className="mb-4 flex flex-wrap gap-2 print:hidden">
           <button className={`rounded-lg px-4 py-2 ${tab === "payments" ? "bg-black text-white" : "border bg-white"}`} onClick={() => setTab("payments")}>Payments</button>
           {managerAccess && <button className={`rounded-lg px-4 py-2 ${tab === "menu" ? "bg-black text-white" : "border bg-white"}`} onClick={() => setTab("menu")}>Manage Menu</button>}
+          {managerAccess && <button type="button" className={`rounded-lg px-4 py-2 ${tab === "exceptions" ? "bg-black text-white" : "border bg-white"}`} onClick={() => setTab("exceptions") }>Refunds & cancellations</button>}
+          {managerAccess && <button type="button" className={`rounded-lg px-4 py-2 ${tab === "reconciliation" ? "bg-black text-white" : "border bg-white"}`} onClick={() => setTab("reconciliation") }>Reconciliation</button>}
+          {managerAccess && <button type="button" className={`rounded-lg px-4 py-2 ${tab === "receipts" ? "bg-black text-white" : "border bg-white"}`} onClick={() => setTab("receipts")}>Receipts</button>}
+          {managerAccess && <button className={`rounded-lg px-4 py-2 ${tab === "qr" ? "bg-black text-white" : "border bg-white"}`} onClick={() => setTab("qr")}>QR Codes</button>}
 
         </nav>
 
@@ -504,7 +555,7 @@ export default function StaffDashboard({
         {error && (
           <div
             role="alert"
-            className="mb-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+            className="mb-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 print:hidden"
           >
             {error}
           </div>
@@ -512,7 +563,13 @@ export default function StaffDashboard({
 
         {tab === "menu" && managerAccess && <ManagerMenu />}
 
+        {tab === "qr" && managerAccess && <ManagerQrCodes />}
+
         {tab === "payments" && <StaffPayments />}
+
+        {tab === "receipts" && managerAccess && <StaffReceipts />}
+        {tab === "exceptions" && managerAccess && <StaffOrderExceptions />}
+        {tab === "reconciliation" && managerAccess && <StaffReconciliation />}
 
         {/* ORDERS TAB */}
         {tab === "orders" && (
@@ -521,6 +578,7 @@ export default function StaffDashboard({
               Incoming Orders
             </h2>
 
+            {whatsappNotice && <p role="status" className="mb-3 text-sm">{whatsappNotice}</p>}
             {orders.length === 0 && (
               <div className="rounded-xl border bg-white p-8 text-center text-gray-600">
                 No orders in the kitchen queue.
@@ -535,11 +593,11 @@ export default function StaffDashboard({
                 >
                   <div className="flex items-center justify-between gap-3">
                     <h3 className="text-xl font-bold">
-                      Table {order.table_number}
+                      {order.whatsapp ? `WhatsApp #${order.whatsapp.number}` : `Table ${order.table_number}`}
                     </h3>
 
                     <span className="rounded-lg bg-gray-100 px-3 py-1 text-xs font-semibold capitalize">
-                      {order.status}
+                      {order.whatsapp?.paymentStatus === "verification_pending" ? "Awaiting payment verification" : order.whatsapp?.paymentStatus === "pending_transfer" ? "Awaiting transfer receipt" : order.status}
                     </span>
                   </div>
 
@@ -549,6 +607,12 @@ export default function StaffDashboard({
                     ).toLocaleString()}
                   </p>
 
+                  {order.whatsapp && (
+                    <div className="mt-3 space-y-1 text-sm">
+                      <p>{order.whatsapp.name ? `${order.whatsapp.name} · ` : ""}{order.whatsapp.address}</p>
+                      <p>{order.whatsapp.paymentMethod === "cod" ? "Cash on delivery" : "Bank transfer"} · {order.whatsapp.paymentStatus.replaceAll("_", " ")}</p>
+                    </div>
+                  )}
                   <div className="mt-4 space-y-3">
                     {order.items.map(
                       (item, index) => (
@@ -564,7 +628,7 @@ export default function StaffDashboard({
                           <span className="font-medium">
                             {formatPrice(
                               item.quantity *
-                                item.unit_price
+                                item.unit_price, order.whatsapp?.currency
                             )}
                           </span>
                         </div>
@@ -587,12 +651,27 @@ export default function StaffDashboard({
                   <div className="mt-4 border-t pt-4">
                     <p className="text-right text-lg font-bold">
                       {formatPrice(
-                        order.total_amount
+                        order.total_amount, order.whatsapp?.currency
                       )}
                     </p>
                   </div>
 
                   <div className="mt-4">
+                    {order.whatsapp ? (
+                      <div className="flex flex-wrap gap-2">
+                        {order.whatsapp.receiptAvailable && <button type="button" disabled={updating === order.id} className="rounded-lg border px-3 py-2" onClick={() => void changeWhatsAppOrder(order, "receipt")}>View screenshot</button>}
+                        {order.whatsapp.paymentStatus === "verification_pending" && <>
+                          <button type="button" disabled={updating === order.id} className="rounded-lg border px-3 py-2" onClick={() => void changeWhatsAppOrder(order, "approve")}>Approve payment</button>
+                          <button type="button" disabled={updating === order.id} className="rounded-lg border px-3 py-2" onClick={() => void changeWhatsAppOrder(order, "reject")}>Reject payment</button>
+                        </>}
+                        {["received", "preparing"].includes(order.status) && ["verified", "paid", "cod_pending"].includes(order.whatsapp.paymentStatus) && (
+                          <button type="button" disabled={updating === order.id} className="rounded-lg bg-black px-4 py-2 text-white" onClick={() => void changeWhatsAppOrder(order, "dispatch")}>Mark dispatched</button>
+                        )}
+                        {order.status === "dispatched" && (
+                          <button type="button" disabled={updating === order.id} className="rounded-lg bg-black px-4 py-2 text-white" onClick={() => void changeWhatsAppOrder(order, "deliver")}>Mark delivered</button>
+                        )}
+                      </div>
+                    ) : <>
                     {order.status === "received" && (
                       <button
                         type="button"
@@ -655,6 +734,7 @@ export default function StaffDashboard({
                         </button>
                       </div>
                     )}
+                    </>}
                   </div>
                 </article>
               ))}

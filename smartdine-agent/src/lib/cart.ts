@@ -74,15 +74,14 @@ export function findDraftItem(
   const id = idOrName.trim().toLowerCase();
   const name = id.replace(/_/g, " ");
 
-  return draft.items.find((item) => {
-    const itemName = item.name.toLowerCase();
-    return (
-      item.menu_item_id.toLowerCase() === id ||
-      itemName === name ||
-      itemName.includes(name) ||
-      name.includes(itemName)
-    );
-  });
+  if (!name) return undefined;
+  const exact = draft.items.filter(item =>
+    item.menu_item_id.toLowerCase() === id || item.name.toLowerCase() === name
+  );
+  if (exact.length) return exact.length === 1 ? exact[0] : undefined;
+
+  const partial = draft.items.filter(item => item.name.toLowerCase().includes(name));
+  return partial.length === 1 ? partial[0] : undefined;
 }
 
 /**
@@ -94,6 +93,7 @@ export async function lookupMenuItem(
   idOrName: string
 ): Promise<MenuItem | null> {
   const value = idOrName.trim();
+  if (!value) return null;
   const query = db()
     .from("agent_menu_items")
     .select("id, name, price, is_available")
@@ -101,13 +101,15 @@ export async function lookupMenuItem(
 
   const { data, error } = UUID_PATTERN.test(value)
     ? await query.eq("id", value).limit(1)
-    : await query.ilike("name", `%${escapeLikePattern(value.replace(/_/g, " "))}%`).limit(1);
+    : await query.ilike("name", `%${escapeLikePattern(value.replace(/_/g, " "))}%`).limit(25);
 
   if (error) {
     throw new Error(`Menu item lookup failed: ${error.message}`);
   }
 
-  const row = data?.[0];
+  const exact = data?.filter(item => item.name.toLowerCase() === value.replace(/_/g, " ").toLowerCase()) ?? [];
+  const matches = exact.length ? exact : data;
+  const row = matches?.length === 1 ? matches[0] : undefined;
   return row
     ? {
         id: row.id,

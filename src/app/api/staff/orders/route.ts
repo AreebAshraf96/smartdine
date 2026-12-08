@@ -68,8 +68,37 @@ export async function GET(request: Request) {
       throw error;
     }
 
+    let deliveryOrders: Array<{
+      id: string; status: string; restaurant_id: string; table_number: null;
+      total_amount: number; special_instructions: null; created_at: string;
+      items: Array<{ name: string; quantity: number; unit_price: number }>;
+      whatsapp: {
+        number: number; address: string; name: string | null; paymentMethod: string;
+        paymentStatus: string; receiptAvailable: boolean; currency: string;
+      };
+    }> = [];
+    if (view === "kitchen") {
+      const { data, error: whatsappError } = await admin.from("smartdine_whatsapp_staff_orders")
+        .select("id,order_number,restaurant_id,customer_name,delivery_address,items,total_amount,payment_method,payment_status,order_status,receipt_storage_path,created_at,currency")
+        .in("restaurant_id", restaurants)
+        .in("order_status", ["received", "preparing", "dispatched"])
+        .in("payment_status", ["pending_transfer", "verification_pending", "verified", "paid", "cod_pending"])
+        .order("created_at", { ascending: true }).limit(100);
+      if (whatsappError && !["42P01", "PGRST205"].includes(whatsappError.code)) throw whatsappError;
+      deliveryOrders = (data ?? []).map(order => ({
+        id: order.id, status: order.order_status, restaurant_id: order.restaurant_id, table_number: null,
+        total_amount: Number(order.total_amount), special_instructions: null, created_at: order.created_at,
+        items: order.items ?? [],
+        whatsapp: {
+          number: order.order_number, address: order.delivery_address, name: order.customer_name,
+          paymentMethod: order.payment_method, paymentStatus: order.payment_status,
+          receiptAvailable: Boolean(order.receipt_storage_path), currency: order.currency,
+        },
+      }));
+    }
+
     if (!orders?.length) {
-      return NextResponse.json({ orders: [] });
+      return NextResponse.json({ orders: deliveryOrders }, { headers: { "Cache-Control": "private, no-store" } });
     }
 
     const sessionIds = [
@@ -173,7 +202,7 @@ export async function GET(request: Request) {
     }));
 
     return NextResponse.json(
-      { orders: response },
+      { orders: [...response, ...deliveryOrders].sort((a, b) => a.created_at.localeCompare(b.created_at)) },
       {
         headers: {
           "Cache-Control": "no-store",

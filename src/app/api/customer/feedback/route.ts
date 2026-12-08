@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
-import { findOrderAtQr } from "@/lib/customerOrderAccess";
+import { findCustomerOrder } from "@/lib/customerOrderAccess";
 export async function POST(request: Request) {
   try {
     const origin=request.headers.get("origin");
@@ -12,7 +12,7 @@ export async function POST(request: Request) {
        typeof body.rating!=="number"||!Number.isInteger(body.rating)||body.rating<1||body.rating>5||
        (body.comment!==undefined && (typeof body.comment!=="string"||body.comment.length>1000)))
        return NextResponse.json({error:"Invalid feedback"},{status:400});
-    const order=await findOrderAtQr(body.orderId,body.qrId);
+    const order=await findCustomerOrder(request,body.orderId,body.qrId);
     if(!order)return NextResponse.json({error:"Order/table not found"},{status:404});
     if(order.status!=="served")return NextResponse.json({error:"Feedback available after service"},{status:409});
     const db=getSupabaseAdmin();
