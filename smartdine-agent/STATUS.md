@@ -47,6 +47,7 @@ It is a **separate app** from the main SmartDine QR ordering app. It shares the 
 | `007_shared_staff_orders.sql` | Shared WhatsApp Orders tab | Applied and tested in development |
 | `008_menu_item_options.sql` | Agent extras and ingredient removals | Applied in development |
 | `009_support_cases.sql` | Numbered cases and handoff | Supabase activation pending |
+| `010_ai_usage_limits.sql` | Chat throttling and restaurant Gemini allowance | Supabase activation pending |
 
 ---
 
@@ -153,3 +154,7 @@ Apply `008_menu_item_options.sql` after 007 to enable priced extras and free rem
 ## Support cases
 
 Apply [`009_support_cases.sql`](sql/009_support_cases.sql) after 008, then sign in to the [SmartDine staff dashboard](http://localhost:3000/staff/manager) and choose **Support cases**. Try “I want to report a problem with my order” in [agent chat](http://localhost:3001/), then claim and resolve the case from the dashboard. Complaint, refund and human handoff requests create a numbered case and pause automated handling. In SmartDine, linked managers and owners can open Support cases, review messages, claim cases and write an outcome. WhatsApp alerts require configured Meta sending; refund decisions are reviewed by staff.
+
+## AI usage controls
+
+Apply [`010_ai_usage_limits.sql`](sql/010_ai_usage_limits.sql) after 009. Greetings, menu, tracking and support shortcuts use no Gemini calls. An AI-assisted turn has a three-second per-chat cooldown and each chat can start up to 60 AI-assisted turns per UTC day. Three recognised off-topic requests within ten minutes pause AI for fifteen minutes. Each Gemini request, including tool follow-ups, uses one unit from the restaurant’s monthly allowance, default 3,000 calls per UTC calendar month. Change `agent_restaurants.ai_monthly_call_limit` for that restaurant in Supabase. Basic shortcuts remain available if the allowance runs out. These limits count calls. Gemini bills by token usage. TypeScript, isolated PostgreSQL tests and mocked model-call checks passed. Live WhatsApp verification remains pending.

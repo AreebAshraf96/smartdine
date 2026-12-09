@@ -7,16 +7,17 @@ import { db, restaurantId } from "./db";
 import { buildSystemPrompt } from "./prompt";
 import { getRestaurant, type Restaurant } from "./restaurant";
 import { activeCaseNumber } from "./supportCases";
+import { answerShortcut, checkAiTurn, classifyMessage, helpReply, limitsReply, reserveAiCall } from "./aiUsage";
 import { runTool, toolDefinitions, type ToolContext } from "./tools";
 import type { Channel } from "@/types";
 
 // Gemini via Google's OpenAI-compatible endpoint. The `openai` package is used
 // only as an HTTP client; requests go to Google, not OpenAI.
 const client = new OpenAI({
-  apiKey: process.env.GEMINI_API_KEY,
+  apiKey: process.env.GEMINI_API_KEY ?? "unconfigured",
   baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
   timeout: 30_000,
-  maxRetries: 1,
+  maxRetries: 0,
 });
 
 const MODEL = process.env.GEMINI_MODEL ?? "gemini-3.1-flash-lite";
@@ -38,9 +39,6 @@ export async function answerMessage(input: {
   customerRef: string;
   text: string;
 }): Promise<AgentReply> {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error("GEMINI_API_KEY is missing from .env.local");
-  }
   if (
     !input.customerRef ||
     input.customerRef.length > MAX_CUSTOMER_REF ||
@@ -73,6 +71,24 @@ export async function answerMessage(input: {
     };
   }
 
+  const shortcut = classifyMessage(input.text);
+  if (shortcut && shortcut !== "off_topic") {
+    const result = await answerShortcut(shortcut, restaurant, conversation.id, input.text);
+    await saveMessage(conversation.id, "user", input.text, receivedAt);
+    await saveMessage(conversation.id, "assistant", result.reply);
+    return { ...result, conversationId: conversation.id };
+  }
+
+  const allowed = await checkAiTurn({ restaurantId: restaurant.id, conversationId: conversation.id }, shortcut === "off_topic");
+  if (allowed !== "allowed" || !process.env.GEMINI_API_KEY) {
+    const reply = allowed === "redirect" ? helpReply
+      : allowed === "cooldown" ? "Could you wait a few seconds and resend that? If you need a person, type SUPPORT."
+      : allowed === "daily_limit" ? "This chat has reached today’s AI limit. Type MENU, TRACK ORDER, or SUPPORT."
+      : allowed === "paused" ? "AI replies are paused for this chat for a short time. Type MENU, TRACK ORDER, or SUPPORT."
+      : limitsReply;
+    return { reply, conversationId: conversation.id };
+  }
+
   const [history, draft] = await Promise.all([
     recentHistory(conversation.id),
     getDraft(conversation.id),
@@ -85,7 +101,9 @@ export async function answerMessage(input: {
   };
   const messages: ChatMessage[] = [
     { role: "system", content: buildSystemPrompt(restaurant, draft) },
-    ...history,
+    ...history.map(message => message.role === "assistant" && typeof message.content === "string" && message.content.startsWith(`${restaurant.name} menu\n\n`)
+      ? { role: "assistant" as const, content: "The current menu was shared. Use get_menu if dish details are needed." }
+      : message),
     { role: "user", content: input.text },
   ];
 
@@ -201,12 +219,16 @@ async function runToolLoop(
   let orderConfirmation: string | null = null;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+    if (!(await reserveAiCall(ctx.restaurant.id))) {
+      return { reply: limitsReply, toolsExecuted, orderConfirmation };
+    }
     const result = await client.chat.completions.create({
       model: MODEL,
       messages,
       tools: toolDefinitions,
       tool_choice: "auto",
       temperature: 0.2,
+      max_tokens: 1200,
     });
 
     const message = result.choices[0]?.message;

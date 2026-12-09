@@ -47,7 +47,7 @@ Choose an **active** restaurant row, and set its UUID as `AGENT_RESTAURANT_ID`. 
 
 ### Database setup
 
-Run the files from `001_agent.sql` through [`009_support_cases.sql`](sql/009_support_cases.sql) in numeric order in the development Supabase SQL Editor, skipping any already applied. See the [database status](STATUS.md#database-migrations-sql-run-in-supabase-sql-editor-in-order) for details. Configure an agent restaurant and menu before testing. Follow the [restaurant linking instructions](STATUS.md#whatsapp-orders-in-the-smartdine-staff-dashboard) to enable the shared staff workflows.
+Run the files from `001_agent.sql` through [`010_ai_usage_limits.sql`](sql/010_ai_usage_limits.sql) in numeric order in the development Supabase SQL Editor, skipping any already applied. See the [database status](STATUS.md#database-migrations-sql-run-in-supabase-sql-editor-in-order) for details. Configure an agent restaurant and menu before testing. Follow the [restaurant linking instructions](STATUS.md#whatsapp-orders-in-the-smartdine-staff-dashboard) to enable the shared staff workflows.
 
 
 Check that the restaurant and menu were created:
@@ -115,6 +115,10 @@ smartdine/
 - WhatsApp webhook code exists but requires Meta configuration and production hardening.
 
 **Limits** — Live WhatsApp delivery still needs testing. Staff verify transfers and handle refund payments separately from support cases. Voice notes currently receive a request to type the message.
+
+## Check the AI usage controls
+
+After applying SQL 010, open the [local chat](http://localhost:3001/). Try `MENU`, `TRACK ORDER`, and `SUPPORT` in separate test chats. These shortcuts work without a Gemini call. See the [limits and Supabase settings](STATUS.md#ai-usage-controls).
 
 ## Example local tests
 

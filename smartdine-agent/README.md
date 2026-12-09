@@ -44,7 +44,7 @@ Copy-Item .env.example .env.local
 
 Open `.env.local` and set `GEMINI_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `AGENT_RESTAURANT_ID`.
 
-Apply `sql/001_agent.sql` through `sql/009_support_cases.sql` in numeric order in your development Supabase project, skipping migrations already applied. Create an entry in `agent_restaurants`, copy its UUID into `AGENT_RESTAURANT_ID`, then create a few `agent_menu_items` under that UUID. Start:
+Apply `sql/001_agent.sql` through [`sql/010_ai_usage_limits.sql`](sql/010_ai_usage_limits.sql) in numeric order in your development Supabase project, skipping migrations already applied. Create an entry in `agent_restaurants`, copy its UUID into `AGENT_RESTAURANT_ID`, then create a few `agent_menu_items` under that UUID. Start:
 
 ```powershell
 npm run typecheck
@@ -59,6 +59,10 @@ Open **http://localhost:3001**. The original SmartDine app remains on **http://l
 - [Agent demo order manager](http://localhost:3001/manager)
 - [SmartDine staff Orders and Support cases](http://localhost:3000/staff/manager)
 - [Support-case setup and test](STATUS.md#support-cases)
+
+## AI usage controls
+
+Greetings, menu, order tracking and human-support shortcuts work without Gemini. AI replies have a per-chat cooldown, a daily limit and an off-topic pause. Each restaurant also has a configurable monthly Gemini call allowance. Apply [SQL 010](sql/010_ai_usage_limits.sql) after 009 to enable AI-assisted ordering on this version. See [status and defaults](STATUS.md#ai-usage-controls).
 
 ## WhatsApp setup
 
