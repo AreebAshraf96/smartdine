@@ -2,6 +2,7 @@
 import { Suspense } from "react";
 import { supabase } from "@/lib/supabase";
 import CustomerMenu from "@/components/CustomerMenu";
+import { loadMenuOptions } from "@/lib/menuOptions";
 
 async function RestaurantMenu() {
   // Fetch the demo restaurant
@@ -71,7 +72,9 @@ async function RestaurantMenu() {
   return (
     <CustomerMenu
       restaurantName={restaurant.name}
+      demoMenu
       items={formattedItems}
+      options={await loadMenuOptions(formattedItems.map(item => item.id))}
       categories={categories ?? []}
     />
   );

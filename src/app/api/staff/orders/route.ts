@@ -90,7 +90,7 @@ export async function GET(request: Request) {
         admin
           .from("order_items")
           .select(
-            "order_id, item_name, quantity, unit_price"
+            "order_id, item_name, quantity, unit_price, special_instructions"
           )
           .in("order_id", orderIds),
       ]);
@@ -143,6 +143,7 @@ export async function GET(request: Request) {
         name: string;
         quantity: number;
         unit_price: number;
+        special_instructions?: string | null;
       }>
     >();
 
@@ -153,6 +154,7 @@ export async function GET(request: Request) {
         name: row.item_name,
         quantity: row.quantity,
         unit_price: Number(row.unit_price),
+        special_instructions: row.special_instructions,
       });
 
       itemsByOrder.set(row.order_id, list);

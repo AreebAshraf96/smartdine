@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import CustomerMenu from "@/components/CustomerMenu";
-import CallWaiter from "@/components/CallWaiter";
+import { loadMenuOptions } from "@/lib/menuOptions";
 
 type Props = {
   params: Promise<{ qr: string }>;
@@ -120,34 +120,18 @@ async function TableMenu({ params }: Props) {
     })
   );
 
+  const { data: restaurant } = await supabase.from("restaurants").select("slug").eq("id", table.restaurant_id).maybeSingle();
+
   return (
-    <main className="min-h-screen bg-gray-50 text-gray-900">
-      {/* Table identification */}
-      <div className="border-b border-gray-200 bg-white px-4 py-4 text-center">
-        <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-          SmartDine Table Ordering
-        </p>
-
-        <h2 className="mt-1 text-xl font-bold">
-          Table {table.table_number}
-        </h2>
-
-        <p className="mt-1 text-sm text-gray-600">
-          Your table has been identified successfully.
-        </p>
-      </div>
-
-      {/* Call Waiter */}
-      <CallWaiter qrId={qrId} />
-
-      {/* Customer menu, cart and checkout */}
-      <CustomerMenu
-        restaurantName={table.restaurant_name}
-        categories={categories ?? []}
-        items={formattedItems}
-        qrId={qrId}
-      />
-    </main>
+    <CustomerMenu
+      restaurantName={table.restaurant_name}
+      tableNumber={table.table_number}
+      categories={categories ?? []}
+      items={formattedItems}
+      options={await loadMenuOptions(formattedItems.map(item => item.id))}
+      qrId={qrId}
+      demoMenu={restaurant?.slug === "smartdine-demo"}
+    />
   );
 }
 

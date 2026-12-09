@@ -119,6 +119,7 @@ export async function POST(request: Request) {
     const cleanItems: Array<{
       id: string;
       quantity: number;
+      optionIds?: string[];
     }> = [];
 
     let totalQuantity = 0;
@@ -172,9 +173,17 @@ export async function POST(request: Request) {
 
       totalQuantity += record.quantity;
 
+      const optionIds = record.optionIds ?? [];
+      if (!Array.isArray(optionIds) || optionIds.length > 8 ||
+        optionIds.some(id => typeof id !== "string" || !uuid.test(id)) ||
+        new Set(optionIds.map(id => id.toLowerCase())).size !== optionIds.length) {
+        return fail("Invalid menu options", 400);
+      }
+
       cleanItems.push({
         id: record.id,
         quantity: record.quantity,
+        ...(optionIds.length ? { optionIds } : {}),
       });
     }
 
@@ -197,7 +206,7 @@ export async function POST(request: Request) {
     //
     // Do not use place_kitchen_order here.
     const { data, error } = await admin.rpc(
-      "place_pending_order",
+      cleanItems.some(item => item.optionIds?.length) ? "place_customized_pending_order" : "place_pending_order",
       {
         p_qr_id: qrId,
         p_idempotency_key: idempotencyKey,
@@ -244,6 +253,8 @@ export async function POST(request: Request) {
           409
         );
       }
+
+      if (error.message.includes("INVALID_MENU_OPTIONS")) return fail("Some customisations are no longer available. Refresh the menu.", 409);
 
       if (error.message.includes("INVALID_")) {
         return fail(

@@ -147,3 +147,5 @@ npm run build               # production build
 - **Database changes go in a new, numbered file** in `supabase/migrations/`; never edit one that has been applied. Record it in the table above.
 - **Use Tailwind palette colour classes** (`bg-white`, `text-gray-600`, `bg-amber-50`, …) rather than hex values or arbitrary colours, so dark mode keeps working. After upgrading Tailwind, run `node scripts/generate-dark-theme.mjs`.
 - Work on a feature branch (`feature/<name>/<person>`) and merge through a pull request. Test before committing.
+
+The storefront has responsive menu cards, demo dish photos and descriptions, and a consistent SmartDine palette. Apply `202612090001_menu_item_options.sql` to enable priced extras and free ingredient removals. The server verifies options and calculates the price for every selected portion.

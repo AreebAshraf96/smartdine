@@ -1,0 +1,94 @@
+:root {
+  --sd-paper: #f8f5ed;
+  --sd-surface: #fffdf8;
+  --sd-ink: #1d2922;
+  --sd-muted: #56635a;
+  --sd-line: #e3ded1;
+  --sd-green: #224d3a;
+  --sd-hero: #17382c;
+  --sd-accent: #ebae7c;
+  --sd-card-shadow: 0 12px 40px #2536280a;
+}
+[data-theme="dark"] {
+  --sd-paper: #151c18;
+  --sd-surface: #1c2720;
+  --sd-ink: #f7f3e8;
+  --sd-muted: #b4c1b7;
+  --sd-line: #37463c;
+  --sd-green: #30644d;
+  --sd-hero: #1b3b2e;
+}
+.sd-page { background: var(--sd-paper); color: var(--sd-ink); min-height: 100vh; }
+.sd-wrap { width: min(1184px, calc(100% - 36px)); margin-inline: auto; }
+.sd-narrow { max-width: 735px; }
+.sd-nav { border-bottom: 1px solid var(--sd-line); background: var(--sd-surface); }
+.sd-nav-inner { min-height: 72px; display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.sd-brand { display:inline-flex; align-items:center; gap:10px; font-weight:800; letter-spacing:-.045em; white-space:nowrap; font-size:1.25rem; }
+.sd-mark { display:grid; place-items:center; width:36px; height:36px; border-radius:11px; background:var(--sd-green); color:#fff6e8; font-family:Georgia,serif; font-size:1.35rem; font-style:italic; }
+.sd-nav-actions { display:flex; align-items:center; gap:12px; }
+.sd-quiet { color:var(--sd-muted); font-size:.875rem; font-weight:600; }
+.sd-action { display:inline-flex; align-items:center; justify-content:center; gap:8px; border:1px solid transparent; background:var(--sd-green); color:#fff; padding:.65rem 1rem; border-radius:999px; font-size:.875rem; font-weight:700; cursor:pointer; transition:filter .2s, transform .2s; }
+.sd-action:hover { filter:brightness(1.16); }
+.sd-action:disabled { opacity:.55; cursor:not-allowed; }
+.sd-action:focus-visible, .sd-filter:focus-visible { outline: 2px solid #af6a3f; outline-offset:3px; }
+.sd-hero { display:grid; grid-template-columns: 1fr 1.08fr; margin:24px 0 34px; overflow:hidden; min-height:404px; border-radius:26px; background:var(--sd-hero); color:#fff8e9; }
+.sd-hero-copy { padding:clamp(24px,5vw,65px); display:flex; align-items:flex-start; justify-content:center; flex-direction:column; }
+.sd-kicker { color:var(--sd-accent); text-transform:uppercase; letter-spacing:.17em; font-weight:750; font-size:.71rem; }
+.sd-hero h1, .sd-section-title { font-family:Georgia, "Times New Roman", serif; font-weight:500; letter-spacing:-.06em; line-height:1.04; }
+.sd-hero h1 { margin:14px 0; font-size:clamp(3rem,6vw,5.35rem); }
+.sd-hero p { max-width:33ch; color:#e0ebdf; line-height:1.55; }
+.sd-hero .sd-action { margin-top:25px; background:#f4dcbd; color:#263a2b; }
+.sd-hero-photo { min-width:0; min-height:250px; background:#ad7953 url('/food/hero.webp') center/cover no-repeat; }
+.sd-menu { padding-bottom: 2.5rem; scroll-margin-top:24px; }
+.sd-section-title { font-size:clamp(2.2rem,4vw,3.65rem); }
+.sd-menu-top { display:flex; justify-content:space-between; align-items:end; gap:1rem; margin-bottom:1.2rem; }
+.sd-filters { display:flex; gap:8px; overflow-x:auto; padding:4px 4px 12px; margin:0 -4px 14px; }
+.sd-filter { flex-shrink:0; display:block; padding:9px 17px; background:var(--sd-surface); color:var(--sd-ink); border:1px solid var(--sd-line); border-radius:999px; font-size:.87rem; cursor:pointer; }
+.sd-filter[aria-pressed="true"] { background:var(--sd-green); border-color:var(--sd-green); color:white; }
+.sd-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:20px; }
+.sd-card { display:flex; min-width:0; flex-direction:column; overflow:hidden; border:1px solid var(--sd-line); border-radius:20px; background:var(--sd-surface); box-shadow:var(--sd-card-shadow); }
+.sd-dish-photo { aspect-ratio: 1.6; background-color:#ddcbb8; background-repeat:no-repeat; background-position:center; background-size:cover; }
+.sd-card-detail { display:flex; flex:1; flex-direction:column; padding:17px 18px; }
+.sd-card h3 { font-size:1.12rem; font-weight:750; letter-spacing:-.025em; }
+.sd-description { color:var(--sd-muted); font-size:.89rem; line-height:1.5; margin-top:5px; }
+.sd-card-bottom { margin-top:auto; padding-top:16px; display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.sd-price { font-weight:800; letter-spacing:-.025em; }
+.sd-footer { border-top:1px solid var(--sd-line); margin-top:22px; padding:24px 0; display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.sd-page .bg-black { background-color:var(--sd-green); color:white; }
+.sd-page .border-black { border-color:var(--sd-green); }
+.sd-page .sd-nav a:hover,.sd-footer a:hover { text-decoration:underline; text-underline-offset:4px; }
+.sd-utility { padding:20px 0 12px; }
+.sd-utility > section { border:1px solid var(--sd-line); border-radius:15px; background:var(--sd-surface); }
+.sd-page .sd-checkout-surface { background:var(--sd-surface); border-color:var(--sd-line); }
+[data-sd-shell] { background:var(--sd-paper); color:var(--sd-ink); }
+[data-sd-shell] .bg-white { background:var(--sd-surface); }
+[data-sd-shell] .bg-black { background:var(--sd-green); }
+[data-sd-shell] .border-gray-200 { border-color:var(--sd-line); }
+@media (max-width:800px) { .sd-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; } .sd-hero {min-height:340px;} }
+@media (max-width:580px) {
+  .sd-nav-inner { min-height:62px; }
+  .sd-nav-actions { gap:6px; }
+  .sd-nav-actions .sd-quiet { display:none; }
+  .sd-wrap { width:calc(100% - 28px); }
+  .sd-hero { grid-template-columns:1fr; margin-top:14px; border-radius:19px; }
+  .sd-hero-photo { min-height:0; aspect-ratio:1.55; }
+  .sd-hero h1 {font-size:3.15rem;}
+  .sd-hero-copy { padding:26px; }
+  .sd-card-detail {padding:12px;}
+  .sd-card h3 {font-size:.98rem;}
+  .sd-description {font-size:.8rem;}
+  .sd-card-bottom {flex-wrap:wrap; padding-top:10px;}
+}
+@media (max-width:350px) { .sd-grid {grid-template-columns:1fr;} }
+
+.sd-hero-compact { grid-template-columns:1fr; min-height:290px; }
+[data-sd-shell].min-h-screen { background:var(--sd-paper); }
+
+@media screen {
+  .sd-staff-header { border-bottom:1px solid var(--sd-line); padding:14px 0 20px; }
+  .sd-staff-header h1 { font-family:Georgia,serif; font-weight:500; font-size:clamp(1.7rem,4vw,2.7rem); letter-spacing:-.045em; }
+  [data-sd-shell] .sd-nav button.bg-black, [data-sd-shell] button.bg-black { color:#fff; }
+}
+
+.sd-options { border-top:1px solid var(--sd-line); padding-top:.6rem; }
+.sd-options input { accent-color:var(--sd-green); }

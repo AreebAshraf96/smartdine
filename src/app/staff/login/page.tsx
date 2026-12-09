@@ -45,11 +45,11 @@ export default function StaffLogin() {
     } catch(e) {setError(e instanceof Error?e.message:"Login unsuccessful");}
     finally{setLoading(false);}
   }
-  return <main className="relative flex min-h-screen items-center justify-center bg-slate-50 p-5 text-slate-900">
+  return <main data-sd-shell className="relative flex min-h-screen items-center justify-center bg-slate-50 p-5 text-slate-900">
     <ThemeToggle className="absolute right-4 top-4" />
     <form onSubmit={e=>void signIn(e)} className="w-full max-w-md space-y-5 rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
       <div><p className="text-sm font-bold uppercase tracking-widest text-slate-500">SmartDine</p>
-        <h1 className="mt-2 text-3xl font-extrabold">Restaurant staff login</h1>
+        <h1 className="mt-2 text-3xl font-extrabold">Staff sign in</h1>
         <p className="mt-2 text-sm text-slate-600">Manager and owner accounts only. Your dashboard is selected automatically.</p></div>
       <label className="block text-sm font-medium">Email
         <input type="email" autoComplete="email" required value={email} onChange={e=>setEmail(e.target.value)} className="mt-1 w-full rounded-lg border p-3" />

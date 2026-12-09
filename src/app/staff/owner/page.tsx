@@ -25,7 +25,7 @@ export default function OwnerPage(){
  },[router]);
  if(allowed===null)return <main className="p-8">Checking owner permissions...</main>;
  if(!allowed)return <main className="space-y-4 p-8"><h1 className="text-xl font-bold">Owner permission required</h1><a className="underline" href="/staff/login">Go to login</a></main>;
- return <div className="min-h-screen bg-slate-50 text-slate-900">
+ return <div data-sd-shell className="min-h-screen bg-slate-50 text-slate-900">
    <nav className="flex flex-wrap items-center justify-between gap-3 border-b bg-white px-5 py-3">
      <strong>SmartDine · Owner Portal</strong>
      <div className="flex flex-wrap gap-2">
