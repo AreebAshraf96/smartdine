@@ -1,6 +1,6 @@
 # SmartDine QR Ordering App: Status
 
-**Last updated:** 2026-12-08 · **Branch:** `feature/standalone-ai-agent` · **App:** repo root (Next.js 16, port 3000)
+**Last updated:** 2026-12-09 · **Branch:** `feature/standalone-ai-agent` · **App:** repo root (Next.js 16, port 3000)
 
 This is the single source of truth for what is done, what is left, and what to do next on the QR ordering app. **Update it whenever you finish or start a piece of work.** Setup and usage details live in [README.md](README.md).
 
@@ -149,3 +149,7 @@ npm run build               # production build
 - Work on a feature branch (`feature/<name>/<person>`) and merge through a pull request. Test before committing.
 
 The feature branch adds WhatsApp delivery orders to the existing Orders tab. See [the agent setup instructions](smartdine-agent/STATUS.md#whatsapp-orders-in-the-smartdine-staff-dashboard) for migration 007, restaurant mapping, and notifications.
+
+The storefront presentation uses a common SmartDine palette, responsive menu cards, demo dish descriptions and food photography. Menu prices and availability still come from Supabase.
+
+QR orders support priced extras and free ingredient removals. Apply `202612090001_menu_item_options.sql` to enable the choices; the server uses the menu option prices when creating the order. A selection applies to every portion of the dish on that cart line.

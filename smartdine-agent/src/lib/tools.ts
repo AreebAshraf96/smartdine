@@ -3,6 +3,7 @@ import "server-only";
 import type OpenAI from "openai";
 
 import {
+  roundMoney,
   MAX_UNITS_PER_ITEM,
   MAX_UNITS_PER_ORDER,
   cartQuantity,
@@ -13,6 +14,7 @@ import {
   saveDraft,
 } from "./cart";
 import { db } from "./db";
+import { menuOptions, resolveOptions } from "./menuOptions";
 import { placeOrder, type PlaceOrderFailure, type PlacedOrder } from "./orders";
 import type { Restaurant } from "./restaurant";
 import type { Draft, PaymentMethod } from "@/types";
@@ -52,6 +54,7 @@ export const toolDefinitions: OpenAI.Chat.Completions.ChatCompletionTool[] = [
       type: "object",
       properties: {
         menu_item_id: { type: "string", description: "Existing menu item UUID" },
+        options: { type: "array", items: { type: "string" }, description: "Exact option labels from get_menu, such as Extra cheese or No onions." },
         quantity: {
           type: "integer",
           description: `Quantity from 1 to ${MAX_UNITS_PER_ITEM}`,
@@ -79,6 +82,13 @@ export const toolDefinitions: OpenAI.Chat.Completions.ChatCompletionTool[] = [
       required: ["menu_item_id", "quantity"],
       additionalProperties: false,
     }
+  ),
+  defineTool(
+    "customize_item", "Replace the current customisations on a saved cart line. Preserve any unchanged options. Ask if unclear.",
+    { type: "object", properties: {
+      menu_item_id: { type: "string" },
+      options: { type: "array", items: { type: "string" } },
+    }, required: ["menu_item_id", "options"], additionalProperties: false }
   ),
   defineTool(
     "remove_item",
@@ -192,8 +202,9 @@ const getMenu: ToolHandler = async (_args, { restaurant }) => {
     throw new Error(`Menu lookup failed: ${error.message}`);
   }
 
+  const offered = await menuOptions((data ?? []).map(item => item.id));
   return {
-    items: data ?? [],
+    items: (data ?? []).map(item => ({ ...item, options: offered.filter(option => option.menu_item_id === item.id) })),
     note: "These are the available items. Use the returned IDs when adding to the draft cart.",
   };
 };
@@ -256,6 +267,12 @@ const addItem: ToolHandler = async (args, { restaurant, conversationId }) => {
   }
 
   const existing = draft.items.find((item) => item.menu_item_id === menuItem.id);
+  const selected = args.options === undefined && existing ? existing.options ?? [] : await resolveOptions(menuItem.id, args.options ?? []);
+  if (!selected) return { error: "These customisations are unavailable or conflict. Check the menu and ask what the customer wants." };
+  if (existing && JSON.stringify(existing.options ?? []) !== JSON.stringify(selected)) {
+    return { error: "This dish already has a different configuration. Ask before applying the same choices to all portions." };
+  }
+  const unitPrice = roundMoney(menuItem.price + selected.reduce((sum, option) => sum + option.price, 0));
   const nextQuantity = (existing?.quantity ?? 0) + quantity;
 
   if (nextQuantity > MAX_UNITS_PER_ITEM) {
@@ -267,13 +284,15 @@ const addItem: ToolHandler = async (args, { restaurant, conversationId }) => {
 
   if (existing) {
     existing.quantity = nextQuantity;
-    existing.unit_price = menuItem.price;
+    existing.unit_price = unitPrice;
   } else {
     draft.items.push({
       menu_item_id: menuItem.id,
       name: menuItem.name,
       quantity,
-      unit_price: menuItem.price,
+      unit_price: unitPrice,
+      options: selected,
+      special_instructions: selected.map(option => option.label).join(", "),
     });
   }
 
@@ -330,6 +349,24 @@ const updateQuantity: ToolHandler = async (args, { restaurant, conversationId })
   );
 };
 
+const customizeItem: ToolHandler = async (args, { restaurant, conversationId }) => {
+  const id = optionalString(args.menu_item_id);
+  if (!id) return { error: "Choose a specific cart item." };
+  const draft = await getDraft(conversationId);
+  if (draft.status === "on_hold") return ON_HOLD_ERROR;
+  const line = findDraftItem(draft, id);
+  if (!line) return { error: "That item is not in the cart or the name is ambiguous." };
+  const item = await lookupMenuItem(restaurant.id, line.menu_item_id);
+  if (!item?.is_available) return { error: "This item is unavailable." };
+  const selected = await resolveOptions(item.id, args.options);
+  if (!selected) return { error: "These customisations are unavailable or conflict." };
+  line.options = selected;
+  line.special_instructions = selected.map(option => option.label).join(", ");
+  line.unit_price = roundMoney(item.price + selected.reduce((sum, option) => sum + option.price, 0));
+  await saveDraft(conversationId, draft);
+  return cartSnapshot(draft, "Customisations and subtotal updated.");
+};
+
 const removeItem: ToolHandler = async (args, { conversationId }) => {
   const id = optionalString(args.menu_item_id);
   if (!id) return { error: "Invalid menu item ID" };
@@ -354,6 +391,7 @@ const ORDER_FAILURE_MESSAGES: Record<PlaceOrderFailure, string> = {
     "The cart is on hold, so no order was placed. Call resume_cart first if the customer wants to check out.",
   online_transfer_unavailable:
     "Online transfer is not set up for this restaurant, so no order was placed. Offer Cash on Delivery instead.",
+  customisation_changed: "An option or price changed. Check the live menu and cart, then ask the customer to confirm the revised choices or total before placing the order.",
   save_failed:
     "The order could NOT be saved and has NOT been placed. The cart is unchanged. Apologise, tell the customer the order did not go through, and offer to try again or to connect them with the team (request_human). Do not give an order number or payment details.",
 };
@@ -473,6 +511,7 @@ const handlers: Record<string, ToolHandler> = {
   add_item: addItem,
   update_quantity: updateQuantity,
   remove_item: removeItem,
+  customize_item: customizeItem,
   create_order: createOrder,
 };
 

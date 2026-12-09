@@ -1,7 +1,8 @@
 import "server-only";
 
-import { cartSubtotal, getDraft, roundMoney, saveDraft } from "./cart";
+import { cartSubtotal, getDraft, lookupMenuItem, roundMoney, saveDraft } from "./cart";
 import { db } from "./db";
+import { resolveOptions } from "./menuOptions";
 import type { BankDetails, Restaurant } from "./restaurant";
 import { sendWhatsApp } from "./whatsapp";
 import type { DraftLine, PaymentMethod, PaymentStatus } from "@/types";
@@ -35,7 +36,8 @@ export type PlaceOrderFailure =
   | "empty_cart"
   | "cart_on_hold"
   | "online_transfer_unavailable"
-  | "save_failed";
+  | "save_failed"
+  | "customisation_changed";
 
 const INITIAL_PAYMENT_STATUS: Record<PaymentMethod, PaymentStatus> = {
   online_transfer: "pending_transfer",
@@ -66,6 +68,23 @@ export async function placeOrder(
     return { ok: false, reason: "online_transfer_unavailable" };
   }
 
+  let changed = false;
+  for (const line of draft.items) {
+    if (!line.options?.length) continue;
+    const current = await lookupMenuItem(restaurant.id, line.menu_item_id);
+    const options = current?.is_available ? await resolveOptions(current.id, line.options.map(option => option.label)) : null;
+    if (!current || !options) return { ok: false, reason: "customisation_changed" };
+    const total = roundMoney(current.price + options.reduce((sum, option) => sum + option.price, 0));
+    if (total !== line.unit_price) {
+      line.unit_price = total;
+      line.options = options;
+      changed = true;
+    }
+  }
+  if (changed) {
+    await saveDraft(conversationId, draft);
+    return { ok: false, reason: "customisation_changed" };
+  }
   const subtotal = cartSubtotal(draft.items);
   const deliveryFee = restaurant.deliveryFee;
   const totalAmount = roundMoney(subtotal + deliveryFee);

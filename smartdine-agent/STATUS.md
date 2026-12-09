@@ -144,3 +144,5 @@ values ('YOUR_AGENT_RESTAURANT_UUID', 'YOUR_SMARTDINE_RESTAURANT_UUID');
 Open `/staff/manager` on the root SmartDine app and select **Orders**. WhatsApp receipts awaiting verification, paid transfers, and cash-on-delivery orders appear alongside QR orders as WhatsApp cards. An unpaid transfer is labeled Awaiting transfer receipt and cannot be dispatched until verified. The browser agent demo orders stay in the agent demo queue.
 
 For customer notifications, configure the root app with the same `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and optional `WHATSAPP_GRAPH_API_VERSION` as the agent. Live delivery and a Meta test order still need verification. WhatsApp payments and delivery addresses remain in the agent tables; QR financial reports and inventory continue to use their own records.
+
+Apply `008_menu_item_options.sql` after 007 to enable priced extras and free removals in agent ordering. The choices apply to all portions of a dish on one cart line.

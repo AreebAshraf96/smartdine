@@ -4,6 +4,9 @@
 import { useEffect, useMemo, useState } from "react";
 import OrderTracker from "@/components/OrderTracker";
 import ThemeToggle from "@/components/ThemeToggle";
+import CallWaiter from "@/components/CallWaiter";
+import { menuPresentation } from "@/lib/menuPresentation";
+import type { MenuOption } from "@/lib/menuOptions";
 import { ORDER_TOKEN_HEADER } from "@/lib/orderAccessToken";
 
 function newOrderKey() {
@@ -36,7 +39,10 @@ type Props = {
   restaurantName: string;
   categories: Category[];
   items: MenuItem[];
+  options?: MenuOption[];
   qrId?: string;
+  demoMenu?: boolean;
+  tableNumber?: string | number;
 };
 
 type Screen = "menu" | "cart" | "checkout" | "success" | "tracker";
@@ -98,7 +104,10 @@ export default function CustomerMenu({
   restaurantName,
   categories,
   items,
+  options = [],
   qrId,
+  tableNumber,
+  demoMenu = false,
 }: Props) {
   const [screen, setScreen] = useState<Screen>("menu");
   const [selectedCategory, setSelectedCategory] =
@@ -108,6 +117,7 @@ export default function CustomerMenu({
     {}
   );
 
+  const [selections, setSelections] = useState<Record<string, string[]>>({});
   const [instructions, setInstructions] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -172,11 +182,11 @@ export default function CustomerMenu({
   const cartItems = useMemo(() => {
     return items
       .filter((item) => (cart[item.id] ?? 0) > 0)
-      .map((item) => ({
-        ...item,
-        quantity: cart[item.id],
-      }));
-  }, [items, cart]);
+      .map(item => {
+        const selected = options.filter(option => option.menu_item_id === item.id && selections[item.id]?.includes(option.id));
+        return { ...item, quantity: cart[item.id], selected, price: item.price + selected.reduce((total, option) => total + option.price, 0) };
+      });
+  }, [items, cart, options, selections]);
 
   const totalQuantity = cartItems.reduce(
     (sum, item) => sum + item.quantity,
@@ -299,6 +309,38 @@ export default function CustomerMenu({
     );
   }
 
+  function itemOptions(item: MenuItem) {
+    const choices = options.filter(option => option.menu_item_id === item.id);
+    if (!choices.length || !item.is_available) return null;
+    const selected = selections[item.id] ?? [];
+    return (
+      <details className="sd-options mt-3">
+        <summary className="cursor-pointer text-sm font-semibold">
+          Customise{selected.length > 0 ? ` · ${selected.length} selected` : ""}
+        </summary>
+        <div className="mt-2 space-y-2">
+          {choices.map(option => (
+            <label key={option.id} className="flex cursor-pointer items-center gap-2 text-sm">
+              <input type="checkbox" checked={selected.includes(option.id)} disabled={submitting} onChange={event => {
+                const checked = event.target.checked;
+                setSelections(previous => {
+                  const existing = previous[item.id] ?? [];
+                  const incompatible = option.label === "Extra cheese" ? "No cheese" : option.label === "No cheese" ? "Extra cheese" : "";
+                  const keep = existing.filter(id => id !== option.id && (!checked || !choices.some(choice => choice.id === id && choice.label === incompatible)));
+                  return { ...previous, [item.id]: checked ? [...keep, option.id] : keep };
+                });
+                setIdempotencyKey(null);
+              }} />
+              <span>{option.label}</span>
+              {option.price > 0 && <span className="ml-auto">+{formatPrice(option.price)}</span>}
+            </label>
+          ))}
+          <p className="sd-quiet">Applies to each of this item in your cart.</p>
+        </div>
+      </details>
+    );
+  }
+
   // Submit order to secure Next.js API
   async function placeOrder() {
     if (submitting) return;
@@ -349,6 +391,7 @@ export default function CustomerMenu({
           items: cartItems.map((item) => ({
             id: item.id,
             quantity: item.quantity,
+            optionIds: item.selected.map(option => option.id),
           })),
         }),
       });
@@ -415,6 +458,7 @@ export default function CustomerMenu({
       }
 
       setCart({});
+      setSelections({});
       setInstructions("");
       setIdempotencyKey(null);
 
@@ -430,9 +474,27 @@ export default function CustomerMenu({
     }
   }
 
+  const customerNav = (
+    <header className="sd-nav">
+      <div className="sd-wrap sd-nav-inner">
+        <button type="button" className="sd-brand" onClick={() => goTo("menu")} aria-label="SmartDine menu">
+          <span className="sd-mark" aria-hidden="true">S</span>SmartDine
+        </button>
+        <div className="sd-nav-actions">
+          <span className="sd-quiet">{tableNumber != null ? `Table ${tableNumber}` : "Dine-in menu"}</span>
+          <ThemeToggle />
+          <button type="button" className="sd-action" onClick={() => goTo("cart")}>
+            Cart{totalQuantity > 0 ? ` · ${totalQuantity}` : ""}
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+
   if (screen === "tracker" && activeOrderId && activeOrderToken) {
     return (
-      <main className="min-h-screen bg-gray-50 pb-20 text-gray-900">
+      <main className="sd-page pb-20" data-sd-shell>
+        {customerNav}
         <OrderTracker
           orderId={activeOrderId}
           orderToken={activeOrderToken}
@@ -456,22 +518,21 @@ export default function CustomerMenu({
   }
 
   return (
-    <main className="min-h-screen bg-gray-50 pb-28 text-gray-900">
-      <div className="mx-auto max-w-3xl px-4 py-6">
-        {/* Restaurant heading */}
-        <header className="mb-7 flex items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold">
-              {restaurantName}
-            </h1>
-
-            <p className="mt-1 text-sm text-gray-600">
-              SmartDine Digital Ordering
-            </p>
-          </div>
-
-          <ThemeToggle />
-        </header>
+    <main className="sd-page pb-28" data-sd-shell>
+      {customerNav}
+      <div className={`sd-wrap ${screen === "menu" ? "" : "sd-narrow py-8"}`}>
+        {screen === "menu" ? (
+          <section className={`sd-hero${demoMenu ? "" : " sd-hero-compact"}`}>
+            <div className="sd-hero-copy">
+              <span className="sd-kicker">{tableNumber != null ? `Table ${tableNumber}` : "Restaurant menu"}</span>
+              <h1>{restaurantName}</h1>
+              <p>{qrId ? "Choose your favourites and order straight from your table." : "Find your favourites, then scan your table’s QR code when you’re ready to order."}</p>
+              <a className="sd-action" href="#menu">Browse the menu <span aria-hidden="true">↓</span></a>
+            </div>
+            {demoMenu && <div className="sd-hero-photo" aria-hidden="true" />}
+          </section>
+        ) : <h1 className="sd-section-title mb-6">{restaurantName}</h1>}
+        {qrId && screen === "menu" && <div className="sd-utility"><CallWaiter qrId={qrId} /></div>}
 
         {/* ACTIVE / SERVED ORDER BANNER */}
         {activeOrderId && screen !== "success" && (
@@ -528,94 +589,40 @@ export default function CustomerMenu({
           </aside>
         )}
 
-        {/* MENU */}
         {screen === "menu" && (
-          <section>
-            <h2 className="mb-4 text-xl font-bold">
-              Our Menu
-            </h2>
-
-            {/* Category filters */}
-            <div className="mb-6 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  setSelectedCategory("all")
-                }
-                className={`rounded-full border px-4 py-2 text-sm font-medium ${
-                  selectedCategory === "all"
-                    ? "border-black bg-black text-white"
-                    : "border-gray-300 bg-white"
-                }`}
-              >
-                All
-              </button>
-
-              {sortedCategories.map((category) => (
-                <button
-                  key={category.id}
-                  type="button"
-                  onClick={() =>
-                    setSelectedCategory(category.id)
-                  }
-                  className={`rounded-full border px-4 py-2 text-sm font-medium ${
-                    selectedCategory === category.id
-                      ? "border-black bg-black text-white"
-                      : "border-gray-300 bg-white"
-                  }`}
-                >
-                  {category.name}
-                </button>
+          <section id="menu" className="sd-menu">
+            <div className="sd-menu-top">
+              <h2 className="sd-section-title">Explore the menu</h2>
+              <span className="sd-quiet">{visibleItems.length} {visibleItems.length === 1 ? "item" : "items"}</span>
+            </div>
+            <div className="sd-filters" role="group" aria-label="Menu categories">
+              <button type="button" className="sd-filter" aria-pressed={selectedCategory === "all"} onClick={() => setSelectedCategory("all")}>All items</button>
+              {sortedCategories.map(category => (
+                <button key={category.id} type="button" className="sd-filter" aria-pressed={selectedCategory === category.id} onClick={() => setSelectedCategory(category.id)}>{category.name}</button>
               ))}
             </div>
-
-            {/* Menu cards */}
-            <div className="space-y-3">
-              {visibleItems.map((item) => (
-                <article
-                  key={item.id}
-                  className={`rounded-xl border bg-white p-4 shadow-sm ${
-                    !item.is_available
-                      ? "border-gray-200 opacity-75"
-                      : "border-gray-200"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="flex-1">
-                      <h3 className="font-semibold">
-                        {item.name}
-                      </h3>
-
-                      {item.description && (
-                        <p className="mt-1 text-sm text-gray-600">
-                          {item.description}
-                        </p>
-                      )}
-
-                      {!item.is_available && (
-                        <p className="mt-2 text-xs font-semibold text-red-600">
-                          Currently unavailable
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="mt-4 flex items-center justify-between gap-3">
-                    <p className="font-semibold">
-                      {formatPrice(item.price)}
-                    </p>
-
-                    {quantityControls(item)}
-                  </div>
-                </article>
-              ))}
-
-              {visibleItems.length === 0 && (
-                <div className="rounded-xl border bg-white p-8 text-center text-gray-600">
-                  No menu items in this category.
-                </div>
-              )}
-            </div>
+            {visibleItems.length ? (
+              <div className="sd-grid">
+                {visibleItems.map(item => {
+                  const presentation = menuPresentation(item.name, item.description, demoMenu);
+                  return (
+                    <article className="sd-card" key={item.id}>
+                      {presentation.image && <div aria-hidden="true" className="sd-dish-photo" style={{ backgroundImage: `url(${presentation.image})` }} />}
+                      <div className="sd-card-detail">
+                        <h3>{item.name}</h3>
+                        {presentation.description && <p className="sd-description">{presentation.description}</p>}
+                        {!item.is_available && <p className="mt-2 text-xs font-semibold text-red-600">Currently unavailable</p>}
+                        {itemOptions(item)}
+                        <div className="sd-card-bottom">
+                          <p className="sd-price">{formatPrice(item.price + options.filter(option => option.menu_item_id === item.id && selections[item.id]?.includes(option.id)).reduce((total, option) => total + option.price, 0))}</p>
+                          {quantityControls(item)}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : <div className="sd-card p-8 text-center">No menu items in this category.</div>}
           </section>
         )}
 
@@ -663,6 +670,7 @@ export default function CustomerMenu({
                           {formatPrice(item.price)} each
                         </p>
 
+                        {item.selected.length > 0 && <p className="mt-1 text-sm">{item.selected.map(option => option.label).join(", ")}</p>}
                         {!item.is_available && (
                           <p className="mt-2 text-sm font-semibold text-red-600">
                             Out of Stock — remove this item
@@ -731,6 +739,7 @@ export default function CustomerMenu({
                   >
                     <span>
                       {item.name} × {item.quantity}
+                      {item.selected.length > 0 && <small className="block text-gray-600">{item.selected.map(option => option.label).join(", ")}</small>}
                     </span>
 
                     <span>
@@ -935,6 +944,7 @@ only after completing the payment step.
           </div>
         </div>
       )}
+      {screen === "menu" && <footer className="sd-wrap sd-footer"><span className="sd-brand">SmartDine</span><a className="sd-quiet" href="/staff/login">Staff sign in</a></footer>}
     </main>
   );
 }

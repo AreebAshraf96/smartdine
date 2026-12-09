@@ -250,12 +250,13 @@ export default function AgentDemo() {
           }}
         >
           <div>
-            <h1 style={{ fontSize: 26, fontWeight: 800, margin: "0 0 4px" }}>
-              SmartDine AI Agent
-            </h1>
+            <div className="agent-brand">
+              <span aria-hidden="true" className="agent-mark">S</span>
+              <h1 className="agent-heading" style={{ fontSize: 32, margin: 0 }}>SmartDine chat</h1>
+            </div>
 
             <p style={{ color: "var(--muted)", fontSize: 14, margin: 0 }}>
-              Home Restaurant AI Assistant
+              Order from the restaurant by chat
             </p>
           </div>
 
@@ -272,8 +273,7 @@ export default function AgentDemo() {
           }}
         >
           Local demo powered by Gemini.
-          Draft orders do not charge customers
-          or enter the kitchen.
+          Use test details for demo orders.
         </p>
         {historyError && <p role="alert">{historyError}</p>}
         {order && <p role="status" style={{ fontSize: 14 }}>

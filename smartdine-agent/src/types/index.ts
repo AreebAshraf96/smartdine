@@ -5,6 +5,8 @@ export type DraftLine = {
   name: string;
   quantity: number;
   unit_price: number;
+  options?: { id: string; label: string; price: number }[];
+  special_instructions?: string;
 };
 
 export type Draft = {

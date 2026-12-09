@@ -35,6 +35,7 @@ type Order = {
     name: string;
     quantity: number;
     unit_price: number;
+    special_instructions?: string | null;
   }[];
 };
 
@@ -416,7 +417,7 @@ export default function StaffDashboard({
   // Loading authentication
   if (!ready) {
     return (
-      <main className="min-h-screen bg-gray-50 p-8 text-gray-900">
+      <main data-sd-shell className="min-h-screen bg-gray-50 p-8 text-gray-900">
         Loading kitchen session...
       </main>
     );
@@ -435,10 +436,10 @@ export default function StaffDashboard({
 
   // Main kitchen dashboard
   return (
-    <main className="min-h-screen bg-gray-50 p-4 text-gray-900 md:p-6">
+    <main data-sd-shell className="min-h-screen bg-gray-50 p-4 text-gray-900 md:p-6">
       <div className="mx-auto max-w-5xl">
         {/* Header */}
-        <header className="mb-6 flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <header className="sd-staff-header mb-6 flex flex-wrap items-center justify-between gap-3 print:hidden">
           <div>
             <h1 className="text-2xl font-bold">
               SmartDine Restaurant Operations
@@ -623,6 +624,7 @@ export default function StaffDashboard({
                           <span>
                             {item.quantity} ×{" "}
                             {item.name}
+                            {item.special_instructions && <small className="block text-gray-600">{item.special_instructions}</small>}
                           </span>
 
                           <span className="font-medium">

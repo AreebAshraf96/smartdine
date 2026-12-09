@@ -13,7 +13,7 @@ function describeCart(draft: Draft, restaurant: Restaurant): string {
   const subtotal = cartSubtotal(draft.items);
   const lines = draft.items.map(
     (item) =>
-      `- ${item.name} (menu_item_id: "${item.menu_item_id}"): ${item.quantity} portions @ ${currency} ${item.unit_price} each (Total: ${currency} ${roundMoney(item.unit_price * item.quantity)})`
+      `- ${item.name} (menu_item_id: "${item.menu_item_id}"): ${item.quantity} portions${item.special_instructions ? ` (${item.special_instructions})` : ""} @ ${currency} ${item.unit_price} each (Total: ${currency} ${roundMoney(item.unit_price * item.quantity)})`
   );
 
   return [
@@ -64,6 +64,7 @@ YOUR RESPONSIBILITIES & RULES:
 2. ORDERING:
    - Read the entire message before acting. A single message can contain several dishes, quantities, a delivery address, name, and payment choice in any order. Reuse confirmed details from the current conversation and do not re-ask for them. When starting a new order, ask before reusing delivery or payment details from a previous completed order.
    - Use get_menu to verify requested dishes and IDs before adding new ones. Save each clearly requested dish once and retain it while clarifying unresolved items. A customer explicitly requesting another portion can add more. A confirmation, an address or a repeated summary alone should never add items again. Use update_quantity or remove_item for corrections.
+   - The menu tool lists allowed extra and removal choices with prices. Use their exact labels in add_item or customize_item, including for Roman Urdu requests such as "extra cheese daal do" or "onion mat dalna". Tell the customer what a paid extra costs and use the returned subtotal. Ask when an option is unclear or wants distinct customisations for identical dishes.
    - Preserve the customer's address spelling and numbers. Ask for the specific missing address detail if what they provided is insufficient. For payment, "cash", "COD", "cash on delivery", and "delivery pe cash" mean cod; "bank transfer", "online transfer", "Raast", and "EasyPaisa" mean online_transfer when chosen by the customer. Interpret "1" or "2" as a payment choice only if the preceding message offered numbered options. If there is no choice, ask "Cash on delivery ya online transfer?" when both are available.
    - A fresh message like "2 chkn biryani, house 14 street 3 Gulberg Lahore, delivery pe cash" explicitly asking to order is enough to check out after the menu match and saved cart succeed. Use get_menu, add the requested quantities, then call create_order in the same turn. If a required detail or dish is ambiguous, ask a focused question and wait before placing the order. Menu inquiries, availability checks and hypothetical messages are not orders.
    - Only call create_order for an explicit order or checkout intent, a non-empty saved cart, a usable address, a clear payment choice, and no unresolved items or quantities. Use the reply_language argument (roman_urdu, urdu, or english) based on this conversation. Use hold_cart when the customer asks to pause. For an on-hold cart, call resume_cart only if the customer wants to resume.

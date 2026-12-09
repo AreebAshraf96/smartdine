@@ -92,7 +92,7 @@ export default function ManagerQueue() {
   }
 
   return <main className="mx-auto max-w-3xl space-y-5 px-4 py-8">
-    <h1 className="text-2xl font-bold">Agent manager queue</h1>
+    <header className="agent-brand"><span className="agent-mark" aria-hidden="true">S</span><h1 className="agent-heading text-3xl">Agent manager queue</h1></header>
     {error && <p role="alert" className="text-red-500">{error}</p>}
     {status && <p role="status">{status}</p>}
     {!token ? <form onSubmit={login} className="max-w-sm space-y-3">
