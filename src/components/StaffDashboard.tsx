@@ -12,12 +12,13 @@ import { supabase } from "@/lib/supabase";
 import ManagerMenu from "@/components/ManagerMenu";
 import StaffPayments from "@/components/StaffPayments";
 import StaffReceipts from "@/components/StaffReceipts";
+import StaffSupportCases from "@/components/StaffSupportCases";
 import StaffOrderExceptions from "@/components/StaffOrderExceptions";
 import StaffReconciliation from "@/components/StaffReconciliation";
 import ThemeToggle from "@/components/ThemeToggle";
 import ManagerQrCodes from "@/components/ManagerQrCodes";
 
-type Tab = "orders" | "calls" | "stock" | "menu" | "payments" | "qr" | "receipts" | "exceptions" | "reconciliation";
+type Tab = "orders" | "calls" | "stock" | "menu" | "payments" | "qr" | "receipts" | "exceptions" | "reconciliation" | "support";
 
 type Order = {
   id: string;
@@ -510,6 +511,7 @@ export default function StaffDashboard({
           {managerAccess && <button className={`rounded-lg px-4 py-2 ${tab === "menu" ? "bg-black text-white" : "border bg-white"}`} onClick={() => setTab("menu")}>Manage Menu</button>}
           {managerAccess && <button type="button" className={`rounded-lg px-4 py-2 ${tab === "exceptions" ? "bg-black text-white" : "border bg-white"}`} onClick={() => setTab("exceptions") }>Refunds & cancellations</button>}
           {managerAccess && <button type="button" className={`rounded-lg px-4 py-2 ${tab === "reconciliation" ? "bg-black text-white" : "border bg-white"}`} onClick={() => setTab("reconciliation") }>Reconciliation</button>}
+          {managerAccess && <button type="button" className={`rounded-lg px-4 py-2 ${tab === "support" ? "bg-black text-white" : "border bg-white"}`} onClick={() => setTab("support")}>Support cases</button>}
           {managerAccess && <button type="button" className={`rounded-lg px-4 py-2 ${tab === "receipts" ? "bg-black text-white" : "border bg-white"}`} onClick={() => setTab("receipts")}>Receipts</button>}
           {managerAccess && <button className={`rounded-lg px-4 py-2 ${tab === "qr" ? "bg-black text-white" : "border bg-white"}`} onClick={() => setTab("qr")}>QR Codes</button>}
 
@@ -531,6 +533,7 @@ export default function StaffDashboard({
 
         {tab === "payments" && <StaffPayments />}
 
+        {tab === "support" && managerAccess && session && <StaffSupportCases token={session.access_token} />}
         {tab === "receipts" && managerAccess && <StaffReceipts />}
         {tab === "exceptions" && managerAccess && <StaffOrderExceptions />}
         {tab === "reconciliation" && managerAccess && <StaffReconciliation />}

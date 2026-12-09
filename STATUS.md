@@ -1,6 +1,6 @@
 # SmartDine QR Ordering App: Status
 
-**Last updated:** 2026-11-29 · **Branch:** `main` · **App:** repo root (Next.js 16, port 3000)
+**Last updated:** 2026-12-09 · **Branch:** `main` · **App:** repo root (Next.js 16, port 3000)
 
 This is the single source of truth for what is done, what is left, and what to do next on the QR ordering app. **Update it whenever you finish or start a piece of work.** Setup and usage details live in [README.md](README.md).
 
@@ -124,6 +124,8 @@ There is no ticket yet for item 1 (schema export).
 
 ## 5. How to run and check
 
+[Customer menu](http://localhost:3000/) · [Staff dashboard](http://localhost:3000/staff/manager) · [Owner portal](http://localhost:3000/staff/owner) · [Agent chat](http://localhost:3001/)
+
 ```powershell
 npm ci
 npm run dev                 # http://localhost:3000
@@ -149,3 +151,5 @@ npm run build               # production build
 - Work on a feature branch (`feature/<name>/<person>`) and merge through a pull request. Test before committing.
 
 The storefront has responsive menu cards, demo dish photos and descriptions, and a consistent SmartDine palette. Apply `202612090001_menu_item_options.sql` to enable priced extras and free ingredient removals. The server verifies options and calculates the price for every selected portion.
+
+The staff dashboard includes Support cases for linked agent restaurants. Apply [agent SQL 009](https://github.com/AreebAshraf96/smartdine/blob/feature/standalone-ai-agent/smartdine-agent/sql/009_support_cases.sql) after 008. TypeScript and isolated tests passed for tenant access, duplicate requests and case transitions. Supabase activation and live WhatsApp delivery still need verification.
