@@ -22,6 +22,8 @@ type OrderStatus = {
   order_status: string;
 };
 
+type SupportCase = { case_number: number; status: string; resolution: string | null };
+
 async function loadChat(customerRef: string, action: "resume" | "status", signal: AbortSignal) {
   const response = await fetch("/api/chat", {
     method: "POST",
@@ -30,7 +32,7 @@ async function loadChat(customerRef: string, action: "resume" | "status", signal
     signal,
   });
   if (!response.ok) throw new Error("Unable to load conversation");
-  return response.json() as Promise<{ messages?: Message[]; order: OrderStatus | null }>;
+  return response.json() as Promise<{ messages?: Message[]; order: OrderStatus | null; supportCase?: SupportCase | null }>;
 }
 
 export default function AgentDemo() {
@@ -40,6 +42,7 @@ export default function AgentDemo() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [order, setOrder] = useState<OrderStatus | null>(null);
+  const [supportCase, setSupportCase] = useState<SupportCase | null>(null);
   const [historyError, setHistoryError] = useState("");
 
   const [messages, setMessages] = useState<Message[]>([
@@ -69,6 +72,7 @@ export default function AgentDemo() {
         if (!controller.signal.aborted) {
           setMessages(previous => [...previous, ...(data.messages ?? [])]);
           setOrder(data.order);
+          setSupportCase(data.supportCase ?? null);
         }
       } catch {
         if (!controller.signal.aborted) setHistoryError("Could not restore chat history. Refresh to retry.");
@@ -87,7 +91,10 @@ export default function AgentDemo() {
     async function refreshOrder() {
       try {
         const data = await loadChat(ref, "status", controller.signal);
-        if (!controller.signal.aborted) setOrder(data.order);
+        if (!controller.signal.aborted) {
+          setOrder(data.order);
+          setSupportCase(data.supportCase ?? null);
+        }
       } catch {
         // Keep the last known status until the next refresh.
       }
@@ -106,7 +113,7 @@ export default function AgentDemo() {
       behavior: "smooth",
       block: "end",
     });
-  }, [messages, busy, order?.payment_status, order?.order_status]);
+  }, [messages, busy, order?.payment_status, order?.order_status, supportCase?.status]);
 
   async function send(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
@@ -227,6 +234,9 @@ export default function AgentDemo() {
     if (order.payment_status === "verified") addUpdate(VERIFIED_ORDER_MESSAGE);
     if (order.order_status === "dispatched" || order.order_status === "delivered") addUpdate(DISPATCHED_ORDER_MESSAGE);
     if (order.order_status === "delivered") addUpdate(DELIVERED_ORDER_MESSAGE);
+  }
+  if (supportCase?.status === "resolved" && supportCase.resolution) {
+    orderMessages.push({ role: "agent", text: `Update on case #${supportCase.case_number}. ${supportCase.resolution}` });
   }
   const visibleMessages = [...messages, ...orderMessages];
 

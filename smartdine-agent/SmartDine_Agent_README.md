@@ -47,7 +47,8 @@ Choose an **active** restaurant row, and set its UUID as `AGENT_RESTAURANT_ID`. 
 
 ### Database setup
 
-Run the files in `smartdine-agent/sql/` **once each, in numeric order**, in the development Supabase SQL Editor, skipping any already applied: `001_agent.sql` (agent tables), `002_orders_and_payments.sql` (orders, delivery fee, bank details) `003_grant_order_number_sequence.sql` (lets the server assign order numbers; without it every order fails to save) and `004_inbound_event_processing.sql` (lets failed WhatsApp messages be retried instead of dropped), then `005_private_receipts_and_inbound_replies.sql` (private receipt storage and replies that can be reused after send failures). These create the separate `agent_*` tables. Insert a restaurant in `agent_restaurants` and its dishes in `agent_menu_items`. Without restaurant/menu rows, the AI cannot answer menu queries accurately.
+Run the files from `001_agent.sql` through [`009_support_cases.sql`](sql/009_support_cases.sql) in numeric order in the development Supabase SQL Editor, skipping any already applied. See the [database status](STATUS.md#database-migrations-sql-run-in-supabase-sql-editor-in-order) for details. Configure an agent restaurant and menu before testing. Follow the [restaurant linking instructions](STATUS.md#whatsapp-orders-in-the-smartdine-staff-dashboard) to enable the shared staff workflows.
+
 
 Check that the restaurant and menu were created:
 
@@ -70,7 +71,9 @@ Open **http://localhost:3001** to test the local chat. You do **not** need to ru
 | Destination | URL |
 | --- | --- |
 | AI Agent local chat | http://localhost:3001 |
-| Main SmartDine local app (separate) | http://localhost:3000 |
+| Main SmartDine local app | [Customer menu](http://localhost:3000/) |
+| Staff orders and support cases | [Staff dashboard](http://localhost:3000/staff/manager) |
+| Agent demo order management | [Agent manager](http://localhost:3001/manager) |
 | Supabase Dashboard | https://supabase.com/dashboard |
 | Gemini API keys | https://aistudio.google.com/api-keys |
 | Gemini model/API reference | https://ai.google.dev/gemini-api/docs |
@@ -107,11 +110,11 @@ smartdine/
 - Draft cart: add/remove items, review quantities and subtotal.
 - Save a cart **on hold** and resume later.
 - Conversation history saved in Supabase.
-- Flag a conversation for human assistance.
+- Open a numbered complaint, refund or handoff case and let staff claim and resolve it in SmartDine.
 - English/Urdu/Roman Urdu conversational instructions (quality not yet validated).
 - WhatsApp webhook code exists but requires Meta configuration and production hardening.
 
-**Limits:** The agent currently creates **drafts only**, not paid/confirmed orders. A human handoff flag is not the same as a functioning manager inbox. Customer chats are not connected to WhatsApp or email yet.
+**Limits** — Live WhatsApp delivery still needs testing. Staff verify transfers and handle refund payments separately from support cases. Voice notes currently receive a request to type the message.
 
 ## Example local tests
 
@@ -140,10 +143,10 @@ WhatsApp Cloud API requires a Meta app, business number, and verification/signin
 
 ## Next development tasks
 
-- Resolve the Gemini chat completion error and complete end-to-end local chat tests.
+- Add repeatable tests for multi-turn checkout, retries and support cases.
 - Improve natural order editing and handling of custom dish instructions.
-- Build an owner/manager inbox and real human handoff.
-- Build a secure home-business order confirmation/payment flow.
+- Test case alerts, customer updates and retries on a Meta test number.
+- Verify bank transfer and cash-on-delivery flows end to end.
 - Add email adapter and connect WhatsApp Cloud API.
 - Add per-business onboarding, channel mapping, deployment, logging and automated tests.
 

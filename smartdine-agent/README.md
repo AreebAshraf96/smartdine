@@ -1,16 +1,16 @@
 # SmartDine Agent — Independent module for home restaurants
 
-> **Current status, remaining work and next steps: see [STATUS.md](./STATUS.md).** Parts of this README are out of date (the agent now uses Google Gemini, not OpenAI, and does place orders). Setup steps are in [SmartDine_Agent_README.md](./SmartDine_Agent_README.md).
+> **Current status, remaining work and next steps: see [STATUS.md](./STATUS.md).** Detailed setup is in [SmartDine_Agent_README.md](./SmartDine_Agent_README.md).
 
 This is a **separate Next.js application inside the existing SmartDine repository**. It has its own `src/`, `src/lib/`, `src/components/`, API routes, dependencies, env config and Supabase agent tables. It does **not** modify the main SmartDine ordering app.
 
-## What works in this scaffold
+## What works
 
 - Local conversational AI chat using Google Gemini and server-side tools.
 - Restaurant-scoped menu lookup from `agent_menu_items`.
 - Draft cart: add/remove items, view subtotal, hold and resume later.
 - Conversation history stored in Supabase, separated per restaurant, channel and customer ID.
-- Human handoff flag (manager inbox is **not yet built**).
+- Complaints, refund requests and handoffs open cases in the [SmartDine staff dashboard](http://localhost:3000/staff/manager).
 - WhatsApp Cloud API GET verification, signed POST webhook and outgoing text messages once you connect Meta credentials.
 - Checkout creates agent orders for cash on delivery or manual bank transfer.
 
@@ -44,7 +44,7 @@ Copy-Item .env.example .env.local
 
 Open `.env.local` and set `GEMINI_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `AGENT_RESTAURANT_ID`.
 
-Apply `sql/001_agent.sql` through `sql/005_private_receipts_and_inbound_replies.sql` in numeric order in your development Supabase project, skipping migrations already applied. Create an entry in `agent_restaurants`, copy its UUID into `AGENT_RESTAURANT_ID`, then create a few `agent_menu_items` under that UUID. Start:
+Apply `sql/001_agent.sql` through `sql/009_support_cases.sql` in numeric order in your development Supabase project, skipping migrations already applied. Create an entry in `agent_restaurants`, copy its UUID into `AGENT_RESTAURANT_ID`, then create a few `agent_menu_items` under that UUID. Start:
 
 ```powershell
 npm run typecheck
@@ -52,6 +52,13 @@ npm run dev
 ```
 
 Open **http://localhost:3001**. The original SmartDine app remains on **http://localhost:3000**.
+
+## Local links
+
+- [Agent chat](http://localhost:3001/)
+- [Agent demo order manager](http://localhost:3001/manager)
+- [SmartDine staff Orders and Support cases](http://localhost:3000/staff/manager)
+- [Support-case setup and test](STATUS.md#support-cases)
 
 ## WhatsApp setup
 
@@ -67,7 +74,7 @@ Every home restaurant should have its own `agent_restaurants` record and menu. T
 
 ## Still to implement
 
-1. Secure human manager inbox and notifications; current handoff only flags the conversation.
+1. Test case handling and status notifications on a Meta test number. Add retrying for failed notifications.
 2. Production-grade webhook queue, retry states, logging and rate limits.
 3. Email inbound/outbound adapter (Resend) with verified signatures.
 4. Checkout link bridge to SmartDine payment-first ordering, or a home-business order/payment system.

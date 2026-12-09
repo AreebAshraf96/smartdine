@@ -1,6 +1,6 @@
 # SmartDine WhatsApp AI Agent — Status
 
-**Last updated:** 2026-12-08 · **Branch:** `feature/standalone-ai-agent` · **App:** `smartdine-agent/` (Next.js, port 3001)
+**Last updated:** 2026-12-09 · **Branch:** `feature/standalone-ai-agent` · **App:** `smartdine-agent/` (Next.js, port 3001)
 
 - Local hardening adds migration `005_private_receipts_and_inbound_replies.sql` (applied to development), private screenshots with one-hour manager links, restaurant and channel checks, and reply reuse after a failed customer send. Unsupported message types now receive a text prompt.
 - A crash during Gemini tool execution or before saving the reply can still repeat side effects. Receipt alert failures now trigger a retry. The manager queue is active in development. The browser demo was verified after payment approval and a page refresh, and order updates appear automatically in chat. Durable COD alerts and a live WhatsApp test remain pending.
@@ -44,6 +44,9 @@ It is a **separate app** from the main SmartDine QR ordering app. It shares the 
 | `004_inbound_event_processing.sql` | `processed_at` column for retry-safe webhooks | ✅ 2026-11-28 |
 | `005_private_receipts_and_inbound_replies.sql` | Private receipt storage, payment defaults, stored replies and claim leases | Applied |
 | `006_manager_queue.sql` | Manager access and order transitions | Applied in development |
+| `007_shared_staff_orders.sql` | Shared WhatsApp Orders tab | Applied and tested in development |
+| `008_menu_item_options.sql` | Agent extras and ingredient removals | Applied in development |
+| `009_support_cases.sql` | Numbered cases and handoff | Supabase activation pending |
 
 ---
 
@@ -58,7 +61,7 @@ It is a **separate app** from the main SmartDine QR ordering app. It shares the 
 
 **Important**
 6. Voice notes, locations and other unsupported messages receive a request to type the message; native handling is still pending.
-7. Human handoff only flags the conversation (`status = human`); there is no manager inbox and no way to hand the chat back to the bot.
+7. Support cases can be claimed and resolved from the staff dashboard. Live WhatsApp alerts and outcome delivery still need testing.
 8. If Gemini fails *midway* through a turn (after a tool changed the cart), a retry can repeat that tool call. Rare; full turn-level idempotency is not built.
 9. The webhook does all the work before responding (a turn takes ~6–17 s). Fine locally; check the host's function time limit before deploying, or move processing to a background job.
 10. Not deployed anywhere.
@@ -81,7 +84,7 @@ It is a **separate app** from the main SmartDine QR ordering app. It shares the 
 5. Test the fallback reply for voice notes, locations and stickers with Meta.
 6. **Tests in the repo**: add Vitest, port the order and webhook tests, run them in CI.
 7. **Deploy** (e.g. Vercel) and point the Meta webhook at it; move processing to a background job if the time limit is too short.
-8. **Manager inbox / hand back to bot**, then **multi-restaurant** support.
+8. **Test the support queue and return to bot** with a live WhatsApp order, then add multi-restaurant routing.
 
 ---
 
@@ -146,3 +149,7 @@ Open `/staff/manager` on the root SmartDine app and select **Orders**. WhatsApp 
 For customer notifications, configure the root app with the same `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and optional `WHATSAPP_GRAPH_API_VERSION` as the agent. Live delivery and a Meta test order still need verification. WhatsApp payments and delivery addresses remain in the agent tables; QR financial reports and inventory continue to use their own records.
 
 Apply `008_menu_item_options.sql` after 007 to enable priced extras and free removals in agent ordering. The choices apply to all portions of a dish on one cart line.
+
+## Support cases
+
+Apply [`009_support_cases.sql`](sql/009_support_cases.sql) after 008, then sign in to the [SmartDine staff dashboard](http://localhost:3000/staff/manager) and choose **Support cases**. Try “I want to report a problem with my order” in [agent chat](http://localhost:3001/), then claim and resolve the case from the dashboard. Complaint, refund and human handoff requests create a numbered case and pause automated handling. In SmartDine, linked managers and owners can open Support cases, review messages, claim cases and write an outcome. WhatsApp alerts require configured Meta sending; refund decisions are reviewed by staff.

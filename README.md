@@ -79,6 +79,16 @@ If `git status` shows local changes, commit or stash them safely *before* switch
 
 The five QR UUIDs are **demo data**. They work only if the corresponding `restaurant_tables` rows exist in your Supabase development database. You can open these URLs directly to test QR ordering; physical QR codes are not needed for local testing.
 
+## Menu customisation
+
+Apply [the QR menu options SQL](supabase/migrations/202612090001_menu_item_options.sql) to enable **Customise** on eligible menu items. The cart includes priced extras and free removals, and the kitchen sees the selected options. One selection applies to every portion on that cart line.
+
+## Support cases
+
+Open [Staff dashboard](http://localhost:3000/staff/manager), sign in as a manager or owner, then choose **Support cases**. Customers can ask for help in the [agent chat](http://localhost:3001/). Complaints, refund requests and human handoffs get a case number. Staff can view the conversation, claim a case and send an outcome. Resolving a case resumes automated chat. Staff handle any actual refund separately.
+
+Use the same Supabase project for both apps. Apply [the agent support-case SQL](smartdine-agent/sql/009_support_cases.sql) after [the restaurant link](smartdine-agent/STATUS.md#whatsapp-orders-in-the-smartdine-staff-dashboard) and other agent migrations are in place. The agent attempts to alert the configured manager on WhatsApp. To send customer outcomes from the staff dashboard, configure the root app with the same WhatsApp sending settings as the agent. A failed alert does not remove the case from the queue.
+
 ## Quick test
 
 1. Open **Table 1**. Add an available dish and continue to payment.

@@ -6,6 +6,7 @@ import { cartSubtotal, getDraft } from "./cart";
 import { db, restaurantId } from "./db";
 import { buildSystemPrompt } from "./prompt";
 import { getRestaurant, type Restaurant } from "./restaurant";
+import { activeCaseNumber } from "./supportCases";
 import { runTool, toolDefinitions, type ToolContext } from "./tools";
 import type { Channel } from "@/types";
 
@@ -64,9 +65,9 @@ export async function answerMessage(input: {
   // Never let the AI take over a conversation a human is handling.
   if (conversation.status === "human") {
     await saveMessage(conversation.id, "user", input.text, receivedAt);
+    const caseNumber = await activeCaseNumber(restaurant.id, conversation.id);
     return {
-      reply:
-        "Your conversation has been passed to our team. Your message has been saved for them.",
+      reply: caseNumber ? `Your message was saved to case #${caseNumber} for the team to review.` : "Your message was saved for the team to review.",
       escalated: true,
       conversationId: conversation.id,
     };

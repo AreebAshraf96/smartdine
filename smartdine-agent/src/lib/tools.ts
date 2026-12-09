@@ -14,6 +14,7 @@ import {
   saveDraft,
 } from "./cart";
 import { db } from "./db";
+import { openSupportCase } from "./supportCases";
 import { menuOptions, resolveOptions } from "./menuOptions";
 import { placeOrder, type PlaceOrderFailure, type PlacedOrder } from "./orders";
 import type { Restaurant } from "./restaurant";
@@ -147,7 +148,13 @@ export const toolDefinitions: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   ),
   defineTool(
     "request_human",
-    "Escalate the conversation to a human restaurant manager for final order confirmation, complaints, refunds, unusual requests or problems."
+    "Open a support case for a complaint, refund request or request for a person. Give the customer the case number only after success. Never promise a refund or response time.",
+    { type: "object", properties: {
+      kind: { type: "string", enum: ["complaint", "refund", "handoff"] },
+      summary: { type: "string", description: "Brief summary of what the customer needs, without payment credentials." },
+      order_reference: { type: "string", description: "Order reference as supplied by the customer, if any." },
+      reply_language: { type: "string", enum: ["english", "roman_urdu", "urdu"] },
+    }, required: ["kind", "summary"], additionalProperties: false }
   ),
 ];
 
@@ -219,22 +226,20 @@ const getCart: ToolHandler = async (_args, { conversationId }) => {
   };
 };
 
-const requestHuman: ToolHandler = async (_args, { restaurant, conversationId }) => {
-  const { error } = await db()
-    .from("agent_conversations")
-    .update({ status: "human", updated_at: new Date().toISOString() })
-    .eq("id", conversationId)
-    .eq("restaurant_id", restaurant.id);
-
-  if (error) {
-    throw new Error(`Escalation failed: ${error.message}`);
+const requestHuman: ToolHandler = async (args, { restaurant, conversationId }) => {
+  const summary = optionalString(args.summary);
+  const kind = args.kind;
+  if (!summary || (kind !== "complaint" && kind !== "refund" && kind !== "handoff")) {
+    return { success: false, error: "Ask briefly what the customer needs help with." };
   }
-
-  return {
-    escalated: true,
-    message:
-      "The conversation has been marked for human review. A manager must follow up. Do not promise a specific response time.",
-  };
+  const number = await openSupportCase(restaurant, conversationId, kind, summary.slice(0, 1000),
+    optionalString(args.order_reference)?.slice(0, 100) ?? null);
+  const reply = args.reply_language === "roman_urdu"
+    ? `Aap ki request save ho gayi hai. Case #${number}. Yahin aur details bhej sakte hain, team unhein dekh legi.`
+    : args.reply_language === "urdu"
+    ? `آپ کی درخواست درج ہو گئی ہے۔ کیس نمبر #${number}۔ مزید تفصیل یہیں بھیج سکتے ہیں۔`
+    : `I’ve logged your request as case #${number}. You can send any extra details here for the team to review.`;
+  return { success: true, escalated: true, customer_message: reply };
 };
 
 function setHoldStatus(status: Draft["status"], message: string): ToolHandler {

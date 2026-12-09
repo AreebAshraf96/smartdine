@@ -54,7 +54,12 @@ export async function POST(req: Request) {
         .order("created_at", { ascending: false }).order("id", { ascending: false })
         .limit(1).maybeSingle();
       if (orderError) throw orderError;
-      if (record.action === "status") return NextResponse.json({ order }, { headers: privateHeaders });
+      const support = await database.from("agent_support_cases").select("case_number,status,resolution")
+        .eq("conversation_id", conversation.id).eq("restaurant_id", restaurantId())
+        .order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (support.error && !["PGRST205", "42P01"].includes(support.error.code)) throw support.error;
+      const supportCase = support.data ?? null;
+      if (record.action === "status") return NextResponse.json({ order, supportCase }, { headers: privateHeaders });
 
       const { data: messages, error: messageError } = await database.from("agent_messages")
         .select("role, body")
@@ -67,6 +72,7 @@ export async function POST(req: Request) {
           role: message.role === "user" ? "customer" : "agent", text: message.body,
         })),
         order,
+        supportCase,
       }, { headers: privateHeaders });
     }
 

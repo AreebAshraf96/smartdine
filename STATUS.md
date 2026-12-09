@@ -124,6 +124,8 @@ There is no ticket yet for item 1 (schema export).
 
 ## 5. How to run and check
 
+[Customer menu](http://localhost:3000/) · [Staff dashboard](http://localhost:3000/staff/manager) · [Owner portal](http://localhost:3000/staff/owner) · [Agent chat](http://localhost:3001/)
+
 ```powershell
 npm ci
 npm run dev                 # http://localhost:3000
@@ -153,3 +155,5 @@ The feature branch adds WhatsApp delivery orders to the existing Orders tab. See
 The storefront presentation uses a common SmartDine palette, responsive menu cards, demo dish descriptions and food photography. Menu prices and availability still come from Supabase.
 
 QR orders support priced extras and free ingredient removals. Apply `202612090001_menu_item_options.sql` to enable the choices; the server uses the menu option prices when creating the order. A selection applies to every portion of the dish on that cart line.
+
+The staff dashboard includes Support cases for linked agent restaurants. Apply [agent SQL 009](smartdine-agent/sql/009_support_cases.sql) after 008. TypeScript and isolated tests passed for tenant access, duplicate requests and case transitions. Supabase activation and live WhatsApp delivery still need verification.
