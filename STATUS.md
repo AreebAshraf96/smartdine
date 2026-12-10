@@ -150,10 +150,6 @@ npm run build               # production build
 - **Use Tailwind palette colour classes** (`bg-white`, `text-gray-600`, `bg-amber-50`, …) rather than hex values or arbitrary colours, so dark mode keeps working. After upgrading Tailwind, run `node scripts/generate-dark-theme.mjs`.
 - Work on a feature branch (`feature/<name>/<person>`) and merge through a pull request. Test before committing.
 
-The feature branch adds WhatsApp delivery orders to the existing Orders tab. See [the agent setup instructions](smartdine-agent/STATUS.md#whatsapp-orders-in-the-smartdine-staff-dashboard) for migration 007, restaurant mapping, and notifications.
+The storefront has responsive menu cards, demo dish photos and descriptions, and a consistent SmartDine palette. Apply `202612090001_menu_item_options.sql` to enable priced extras and free ingredient removals. The server verifies options and calculates the price for every selected portion.
 
-The storefront presentation uses a common SmartDine palette, responsive menu cards, demo dish descriptions and food photography. Menu prices and availability still come from Supabase.
-
-QR orders support priced extras and free ingredient removals. Apply `202612090001_menu_item_options.sql` to enable the choices; the server uses the menu option prices when creating the order. A selection applies to every portion of the dish on that cart line.
-
-The staff dashboard includes Support cases for linked agent restaurants. Apply [agent SQL 009](smartdine-agent/sql/009_support_cases.sql) after 008. TypeScript and isolated tests passed for tenant access, duplicate requests and case transitions. Supabase activation and live WhatsApp delivery still need verification.
+The AI branch connects chat orders to staff payment review, fulfillment, history, analytics, receipts, refunds, and support cases. Follow the [agent setup and database checklist](smartdine-agent/STATUS.md). The browser demo and QR site can run locally. Live WhatsApp, live card payments, and a production deployment are pending.

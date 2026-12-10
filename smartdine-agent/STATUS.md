@@ -57,7 +57,7 @@ The step-by-step menu supports buttons and numbered replies, quantities, paid ex
 | `014_staff_chat_order_fulfillment.sql` | Approved chat orders, order history, and dispatch/delivery in SmartDine’s Orders tab | Confirmed in development |
 | `015_staff_dashboard_unread.sql` | Restaurant-scoped unread activity counts across staff dashboard tabs | Confirmed in development |
 | `016_staff_chat_refunds.sql` | Simulated browser refunds and records for confirmed manual WhatsApp refunds | Demo Order #5 refund confirmed in development |
-| `017_step_by_step_checkout.sql` | Persisted guided ordering, cart review and duplicate-safe checkout | Pending in Supabase |
+| `017_step_by_step_checkout.sql` | Persisted guided ordering, cart review and duplicate-safe checkout | The guided flow and duplicate confirmation passed isolated tests. Pending in development Supabase. |
 
 ---
 
