@@ -44,7 +44,7 @@ Copy-Item .env.example .env.local
 
 Open `.env.local` and set `GEMINI_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `AGENT_RESTAURANT_ID`.
 
-Apply `sql/001_agent.sql` through [`sql/010_ai_usage_limits.sql`](sql/010_ai_usage_limits.sql) in numeric order in your development Supabase project, skipping migrations already applied. Create an entry in `agent_restaurants`, copy its UUID into `AGENT_RESTAURANT_ID`, then create a few `agent_menu_items` under that UUID. Start:
+Apply `sql/001_agent.sql` through [`sql/017_step_by_step_checkout.sql`](sql/017_step_by_step_checkout.sql) in numeric order in your development Supabase project, skipping migrations already applied. Install the main SmartDine schema and receipt migration before the shared agent reporting updates. Create an entry in `agent_restaurants`, copy its UUID into `AGENT_RESTAURANT_ID`, then create a few `agent_menu_items` under that UUID. Start:
 
 ```powershell
 npm run typecheck
@@ -66,6 +66,23 @@ Greetings, menu, order tracking and human-support shortcuts work without Gemini.
 
 ## WhatsApp setup
 
+### Customer chat options
+
+1. Open **View menu** and choose a dish or type its name. Choose a quantity, then tap extras or ingredient removals to toggle them. Use **Add to cart** to save the line.
+2. Browse for another dish, remove a cart line, or use **Cancel draft** to clear the cart after confirmation.
+3. At checkout, pick an available fulfillment option. Type the delivery address when asked. For takeaway, the published location is used. Dine-in uses the table QR flow.
+4. Choose cash or bank transfer and check the order, fees and total. Only **Place order** on the final review submits the guided order. Bank transfer orders then need a screenshot and staff verification. A second tap on the same confirmation cannot create another order.
+
+Choose a button or reply with its number. The menu is currently text. Free-text ordering remains available alongside the guide. The menu and guided steps use saved restaurant data without calling Gemini.
+
+The browser demo starts with quick choices. In WhatsApp, send `Hi` or `OPTIONS` to open the same menu. Customers can still type their order in English, Urdu, or Roman Urdu. Browsing the choices, tracking an order, and requesting staff help do not use Gemini.
+
+In Supabase Table Editor, open your row in `agent_restaurants`. Set `chat_location`, `chat_hours`, and `chat_offers` to publish those details. Enable `chat_pickup_enabled` for takeaway and `chat_dine_in_enabled` if tables have working SmartDine QR codes. Delivery is enabled by default. Apply SQL 011 before starting the updated apps.
+
+Takeaway orders have no delivery fee. WhatsApp takeaway and delivery orders appear in the same staff Orders tab. Mark a takeaway order ready to collect, then collected. Dine-in customers scan the QR at their table to place the order.
+
+### Meta connection
+
 For actual WhatsApp messages, configure a Meta Business app and phone number. Set `META_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and optionally `WHATSAPP_GRAPH_API_VERSION`.
 
 After deployment, configure your webhook callback as `https://your-agent-host/api/webhooks/whatsapp` and use the same verification token. Subscribe to messages. Localhost is not publicly reachable by Meta.
@@ -82,7 +99,7 @@ Every home restaurant should have its own `agent_restaurants` record and menu. T
 2. Production-grade webhook queue, retry states, logging and rate limits.
 3. Email inbound/outbound adapter (Resend) with verified signatures.
 4. Checkout link bridge to SmartDine payment-first ordering, or a home-business order/payment system.
-5. Delivery/pickup choice, fees, business hours, cancellations and order tracking.
+5. Opening-hours enforcement and customer-initiated order cancellation.
 6. Agent observability, evaluation, safety tests and opt-in customer data retention policies.
 
 Never expose the Supabase service role key or the Gemini API key in browser code or GitHub.

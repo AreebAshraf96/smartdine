@@ -11,6 +11,10 @@ const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 type Order = { id: string; status: string; created_at: string; total_amount: number | string };
 type Item = { id: string; order_id: string; item_name: string; quantity: number; unit_price: number | string };
 type Payment = { order_id: string; method: string; status: string; subtotal: number | string; tip_amount: number | string; total_amount: number | string };
+type ChatSale = {
+  id: string; order_number: number; order_status: string; created_at: string; paid_at: string; method: string;
+  subtotal: number; total_amount: number; items: { name: string; quantity: number; unit_price: number }[];
+};
 type Feedback = { order_id: string; rating: number; comment: string | null; created_at: string };
 type DishReview = { order_id: string; order_item_id: string; rating: number; comment: string | null; created_at: string };
 
@@ -29,7 +33,11 @@ export async function GET(request: Request) {
     const days = Number(query.get("days") ?? 30);
     if (!DAYS.includes(days as 1 | 7 | 30 | 90)) return NextResponse.json({ error: "Choose 1, 7, 30 or 90 days" }, { status: 400 });
     const method = query.get("method") ?? "all";
-    if (!["all", "card", "pay_waiter"].includes(method)) return NextResponse.json({error:"Invalid payment filter"},{status:400});
+    if (!["all", "card", "pay_waiter", "bank_transfer"].includes(method)) return NextResponse.json({error:"Invalid payment filter"},{status:400});
+    const view = query.get("view") ?? "live";
+    if (view !== "live" && view !== "test") return NextResponse.json({ error: "Invalid report view" }, { status: 400 });
+    const isTest = view === "test";
+    const testProviders = ["demo", "stripe_test"];
     const from = query.get("from") || null;
     const to = query.get("to") || null;
     const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -70,7 +78,7 @@ export async function GET(request: Request) {
       const part = ids.slice(i, i + 100);
       const [a,b,c,d] = await Promise.all([
         db.from("order_items").select("id,order_id,item_name,quantity,unit_price").in("order_id",part),
-        db.from("order_payment_choices").select("order_id,method,status,subtotal,tip_amount,total_amount").in("order_id",part),
+        db.from("order_payment_choices").select("order_id,method,status,subtotal,tip_amount,total_amount,provider").in("order_id",part),
         db.from("order_feedback").select("order_id,rating,comment,created_at").in("order_id",part),
         db.from("dish_reviews").select("order_id,order_item_id,rating,comment,created_at").in("order_id",part),
       ]);
@@ -79,9 +87,39 @@ export async function GET(request: Request) {
       if (c.error) throw c.error;
       if (d.error) throw d.error;
       items.push(...((a.data ?? []) as Item[]));
-      payments.push(...((b.data ?? []) as Payment[]));
+      payments.push(...(b.data ?? []).filter(p => testProviders.includes(p.provider) === isTest));
       feedback.push(...((c.data ?? []) as Feedback[]));
       dishReviews.push(...((d.data ?? []) as DishReview[]));
+    }
+
+    const chatSales: ChatSale[] = [];
+    let chatSalesAvailable = true;
+    let lastChatId: string | undefined;
+    while (true) {
+      let sales = db.from("smartdine_chat_sales")
+        .select("id,order_number,order_status,created_at,paid_at,method,subtotal,total_amount,items")
+        .eq("restaurant_id", restaurantId).eq("channel", isTest ? "web" : "whatsapp")
+        .eq("currency", "PKR").neq("order_status", "cancelled")
+        .or(`and(created_at.gte.${since},created_at.lt.${until}),and(paid_at.gte.${since},paid_at.lt.${until})`);
+      if (lastChatId) sales = sales.gt("id", lastChatId);
+      const { data, error } = await sales.order("id").limit(PAGE_SIZE);
+      if (error && ["42P01", "PGRST205"].includes(error.code)) {
+        chatSalesAvailable = false;
+        break;
+      }
+      if (error) throw error;
+      if (!data?.length) break;
+      chatSales.push(...data);
+      lastChatId = data.at(-1)?.id;
+    }
+    const inPeriod = (time: string) => Date.parse(time) >= Date.parse(since) && Date.parse(time) < Date.parse(until);
+    for (const sale of chatSales) {
+      if (!inPeriod(sale.created_at)) continue;
+      activeOrders.push({ id: sale.id, status: sale.order_status, created_at: sale.created_at, total_amount: sale.total_amount });
+      payments.push({ order_id: sale.id, method: sale.method, status: "paid", subtotal: sale.subtotal, tip_amount: 0, total_amount: sale.total_amount });
+      items.push(...sale.items.map((line, index) => ({
+        id: `${sale.id}:${index}`, order_id: sale.id, item_name: line.name, quantity: line.quantity, unit_price: line.unit_price,
+      })));
     }
 
     // Only confirmed paid orders count as sales. Tips are reported separately.
@@ -99,7 +137,7 @@ export async function GET(request: Request) {
     const { count: pendingCashCount, error: cashError } = pendingCashResult.error?.code === "PGRST205" || pendingCashResult.error?.code === "42P01"
       ? await countPendingCash("order_payment_choices") : pendingCashResult;
     if (cashError) throw cashError;
-    const pendingCash = pendingCashCount ?? 0;
+    const pendingCash = isTest ? 0 : pendingCashCount ?? 0;
     // Reconciled cash/card register uses the payment confirmation time (paid_at).
     // It is independent of the order creation date used for demand charts.
     type PaidPayment = {
@@ -114,6 +152,7 @@ export async function GET(request: Request) {
         .eq("restaurant_id",restaurantId).eq("status","paid")
         .gte("paid_at",since);
       q = q.lt("paid_at", until);
+      q = isTest ? q.in("provider", testProviders) : q.or("provider.is.null,provider.not.in.(demo,stripe_test)");
       if (lastPaymentId) q = q.gt("id", lastPaymentId);
       if(method!=="all")q=q.eq("method",method);
       const {data,error}=await q.order("id").limit(PAGE_SIZE);
@@ -123,15 +162,17 @@ export async function GET(request: Request) {
       if (chunk.length === 0) break;
       lastPaymentId = chunk.at(-1)?.id;
     }
+    settled.push(...chatSales.filter(sale => inPeriod(sale.paid_at) && (method === "all" || sale.method === method))
+      .map(sale => ({ ...sale, order_id: sale.id, status: "paid", tip_amount: 0 })));
     const dailyPayments = new Map<string, {
       date:string; cardCount:number;cashCount:number;
-      cardAmount:number;cashAmount:number;cardTips:number;cashTips:number;
+      cardAmount:number;cashAmount:number;cardTips:number;cashTips:number;transferCount:number;transferAmount:number;
       foodRevenue:number;totalCollected:number;orders:number;
     }>();
     for (const payment of settled) {
       if(!payment.paid_at)continue;
       const date = timeParts(payment.paid_at).date;
-      const record = dailyPayments.get(date) ?? {date,cardCount:0,cashCount:0,cardAmount:0,cashAmount:0,cardTips:0,cashTips:0,foodRevenue:0,totalCollected:0,orders:0};
+      const record = dailyPayments.get(date) ?? {date,cardCount:0,cashCount:0,cardAmount:0,cashAmount:0,cardTips:0,cashTips:0,transferCount:0,transferAmount:0,foodRevenue:0,totalCollected:0,orders:0};
       const total = Number(payment.total_amount);
       const tip = Number(payment.tip_amount);
       record.orders += 1;
@@ -139,6 +180,7 @@ export async function GET(request: Request) {
       record.totalCollected += total;
       if (payment.method === "card") {record.cardCount++;record.cardAmount+=total;record.cardTips+=tip;}
       else if (payment.method === "pay_waiter") {record.cashCount++;record.cashAmount+=total;record.cashTips+=tip;}
+      else if (payment.method === "bank_transfer") {record.transferCount++;record.transferAmount+=total;}
       dailyPayments.set(date,record);
     }
     const dailyPaymentSummary = [...dailyPayments.values()].sort((a,b)=>a.date.localeCompare(b.date));
@@ -146,7 +188,8 @@ export async function GET(request: Request) {
       cardCount:r.cardCount+d.cardCount, cashCount:r.cashCount+d.cashCount,
       cardAmount:r.cardAmount+d.cardAmount,cashAmount:r.cashAmount+d.cashAmount,
       cardTips:r.cardTips+d.cardTips,cashTips:r.cashTips+d.cashTips,
-    }), {cardCount:0,cashCount:0,cardAmount:0,cashAmount:0,cardTips:0,cashTips:0});
+      transferCount:r.transferCount+d.transferCount,transferAmount:r.transferAmount+d.transferAmount,
+    }), {cardCount:0,cashCount:0,cardAmount:0,cashAmount:0,cardTips:0,cashTips:0,transferCount:0,transferAmount:0});
     const sold = items.filter(i => confirmedIds.has(i.order_id));
     const byDish = new Map<string,{ name:string; units:number; revenue:number; ratings:number[]; comments:{rating:number;comment:string;createdAt:string}[] }>();
     const getDish = (name:string) => {
@@ -190,26 +233,31 @@ export async function GET(request: Request) {
       existing.revenue += Number(paid.get(o.id)!.subtotal);
       daily.set(p.date,existing);
     }
-    const avgRating = feedback.length ? feedback.reduce((sum,f)=>sum+f.rating,0)/feedback.length : null;
-    const paymentBreakdown = {card:0,cash:0};
+    const visibleFeedback = feedback.filter(item => confirmedIds.has(item.order_id));
+    const avgRating = visibleFeedback.length ? visibleFeedback.reduce((sum,f)=>sum+f.rating,0)/visibleFeedback.length : null;
+    const paymentBreakdown = {card:0,cash:0,transfer:0};
     for (const o of confirmed) {
       const p = paid.get(o.id)!;
       if(p.method==="card") paymentBreakdown.card++;
       if(p.method==="pay_waiter") paymentBreakdown.cash++;
+      if(p.method==="bank_transfer") paymentBreakdown.transfer++;
     }
     const topHour = [...hourly].sort((a,b)=>b.count-a.count)[0];
     const topDay = [...weekdays].sort((a,b)=>b.count-a.count)[0];
 
     return NextResponse.json({
-      restaurantId,restaurantIds:owners,days,from:from??null,to:to??null,method,timezone:timeZone,partialData:false,
+      restaurantId,restaurantIds:owners,days,from:from??null,to:to??null,method,view,chatSalesAvailable,timezone:timeZone,partialData:false,
       paymentTotals:totals,dailyPayments:dailyPaymentSummary,
-      kpis:{revenue,tips,totalCollected:revenue+tips,confirmedOrders:confirmed.length,unitsSold:sold.reduce((s,i)=>s+Number(i.quantity),0),
+      chatOrders:chatSales.filter(sale => inPeriod(sale.paid_at) && (method === "all" || sale.method === method))
+        .sort((a, b) => Date.parse(b.paid_at) - Date.parse(a.paid_at)).slice(0, 25)
+        .map(sale => ({ number: sale.order_number, paidAt: sale.paid_at, method: sale.method, total: sale.total_amount })),
+      kpis:{revenue,tips,totalCollected:confirmed.reduce((sum, order) => sum + Number(paid.get(order.id)!.total_amount), 0),confirmedOrders:confirmed.length,unitsSold:sold.reduce((s,i)=>s+Number(i.quantity),0),
         avgOrderValue:confirmed.length?revenue/confirmed.length:0,avgRating:avgRating===null?null:Math.round(avgRating*10)/10,
-        feedbackCount:feedback.length,pendingCash},
+        feedbackCount:visibleFeedback.length,pendingCash},
       topHour:confirmed.length?topHour:null,topDay:confirmed.length?topDay:null,
       hourly,weekdays,heatmap:grid,daily:[...daily.values()].sort((a,b)=>a.date.localeCompare(b.date)),
       dishes,paymentBreakdown,
-      feedback:feedback.sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,40),
+      feedback:visibleFeedback.sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,40),
     },{headers:{"Cache-Control":"private, no-store"}});
   } catch (error) {
     console.error("Owner analytics error:", error);

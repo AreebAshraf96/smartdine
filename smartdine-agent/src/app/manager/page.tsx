@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 
 type Order = {
   id: string; order_number: number; customer_name: string | null; delivery_address: string;
+  fulfillment: string;
   items: { name: string; quantity: number }[]; total_amount: number;
   payment_method: string; payment_status: string; order_status: string; hasReceipt: boolean;
 };
@@ -46,8 +47,9 @@ export default function ManagerQueue() {
   async function act(order: Order, action: string) {
     const question = action === "approve" ? "Confirm you verified the transfer in your bank account."
       : action === "reject" ? "Reject this screenshot and ask for a new one?"
-      : action === "deliver" && order.payment_method === "cod" ? "Confirm delivery and that you collected the cash."
-      : `Mark Order #${order.order_number} as ${action === "deliver" ? "delivered" : "dispatched"}?`;
+      : action === "deliver" && order.payment_method === "cod" ? "Confirm the handover and that you collected the cash."
+      : action === "deliver" ? `Confirm handover of Order #${order.order_number}?`
+      : `Update Order #${order.order_number} to ${order.fulfillment === "pickup" ? "ready to collect" : "dispatched"}?`;
     if (!window.confirm(question)) return;
     setBusy(true); setError(""); setStatus("");
     try {
@@ -72,11 +74,14 @@ export default function ManagerQueue() {
   const other = queue?.orders.filter(order => order.payment_status !== "verification_pending");
 
   function card(order: Order) {
+    const pickup = order.fulfillment === "pickup";
+    const status = pickup && order.order_status === "dispatched" ? "ready to collect"
+      : pickup && order.order_status === "delivered" ? "collected" : order.order_status.replaceAll("_", " ");
     const canDispatch = ["received", "preparing"].includes(order.order_status)
       && (["verified", "paid"].includes(order.payment_status) || order.payment_status === "cod_pending");
     return <article key={order.id} className="space-y-2 rounded-lg border border-current/25 p-4">
       <h3 className="font-semibold">Order #{order.order_number} · {queue?.restaurant.currency} {Number(order.total_amount).toFixed(2)}</h3>
-      <p className="text-sm">{order.order_status.replaceAll("_", " ")} · {order.payment_status.replaceAll("_", " ")}</p>
+      <p className="text-sm">{pickup ? "Takeaway" : "Delivery"} · {status} · {order.payment_status.replaceAll("_", " ")}</p>
       <p>{order.items.map(item => `${item.quantity} × ${item.name}`).join(", ")}</p>
       <p className="text-sm">{order.customer_name && `${order.customer_name} · `}{order.delivery_address}</p>
       <div className="flex flex-wrap gap-2">
@@ -85,8 +90,8 @@ export default function ManagerQueue() {
           <button className={button} disabled={busy} onClick={() => void act(order, "approve")}>Approve payment</button>
           <button className={button} disabled={busy} onClick={() => void act(order, "reject")}>Reject payment</button>
         </>}
-        {canDispatch && <button className={button} disabled={busy} onClick={() => void act(order, "dispatch")}>Mark dispatched</button>}
-        {order.order_status === "dispatched" && <button className={button} disabled={busy} onClick={() => void act(order, "deliver")}>Mark delivered</button>}
+        {canDispatch && <button className={button} disabled={busy} onClick={() => void act(order, "dispatch")}>{pickup ? "Mark ready to collect" : "Mark dispatched"}</button>}
+        {order.order_status === "dispatched" && <button className={button} disabled={busy} onClick={() => void act(order, "deliver")}>{pickup ? "Mark collected" : "Mark delivered"}</button>}
       </div>
     </article>;
   }

@@ -9,6 +9,8 @@ type Receipt = {
   restaurant_name: string;
   table_number: string | null;
   method: string;
+  chat_order_number?: number | null;
+  delivery_fee?: number;
   provider: string | null;
   currency: string;
   subtotal: number;
@@ -23,6 +25,7 @@ type ReceiptPage = { receipts: Receipt[]; hasMore: boolean };
 
 export default function StaffReceipts() {
   const [page, setPage] = useState(0);
+  const [view, setView] = useState("live");
   const [result, setResult] = useState<ReceiptPage | null>(null);
   const [error, setError] = useState("");
 
@@ -31,7 +34,7 @@ export default function StaffReceipts() {
     async function load() {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) throw new Error("Please sign in again.");
-      const response = await fetch(`/api/staff/receipts?page=${page}`, {
+      const response = await fetch(`/api/staff/receipts?page=${page}&view=${view}`, {
         headers: { Authorization: `Bearer ${session.access_token}` },
         cache: "no-store",
         signal: controller.signal,
@@ -45,7 +48,7 @@ export default function StaffReceipts() {
       if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "Unable to load receipts");
     });
     return () => controller.abort();
-  }, [page]);
+  }, [page, view]);
 
   function changePage(next: number) {
     setError("");
@@ -56,19 +59,53 @@ export default function StaffReceipts() {
   return <section className="space-y-4">
     <h2 className="text-xl font-semibold">Order receipts</h2>
     <p className="text-sm text-gray-600">Receipts are available for seven days after payment.</p>
+    <label className="flex items-center gap-2 text-sm">
+      Receipts
+      <select value={view} onChange={event => { changePage(0); setView(event.target.value); }} className="rounded border px-3 py-2">
+        <option value="live">Live orders</option>
+        <option value="test">Test orders</option>
+      </select>
+    </label>
     {error ? <p role="alert" className="text-red-700">{error}</p>
       : !result ? <p role="status">Loading receipts…</p>
       : result.receipts.length === 0 ? <p>No receipts on this page.</p>
       : <div className="space-y-3">
         {result.receipts.map(receipt => {
           const money = new Intl.NumberFormat(undefined, { style: "currency", currency: receipt.currency });
-          const method = receipt.provider === "stripe_test" ? "Stripe test" : receipt.provider === "demo" ? "Simulated card" : receipt.method === "pay_waiter" ? "Cash" : "Card";
+          const method = receipt.provider === "stripe_test" ? "Stripe test" : receipt.provider === "demo" ? "Simulated card"
+            : receipt.method === "bank_transfer" ? "Bank transfer" : receipt.method === "pay_waiter" ? "Cash" : "Card";
+          const source = receipt.provider === "chat_demo" ? "Chat demo"
+            : receipt.provider === "whatsapp" ? "WhatsApp" : receipt.table_number ? `Table ${receipt.table_number}` : "Order";
+          const reference = receipt.chat_order_number ?? receipt.order_id.slice(0, 8);
+          const paidAt = new Date(receipt.paid_at).toLocaleString();
+          const deliveryFee = Number(receipt.delivery_fee ?? 0);
+          function download() {
+            const lines = [
+              receipt.restaurant_name,
+              `${source} #${reference}`,
+              view === "test" ? "Test receipt" : "Payment receipt",
+              `${method} · Paid ${paidAt}`,
+              "",
+              ...receipt.items.map(item => `${item.quantity} × ${item.name}  ${money.format(item.quantity * item.unit_price)}`),
+              "",
+              `Subtotal ${money.format(receipt.subtotal)}`,
+              ...(deliveryFee ? [`Delivery ${money.format(deliveryFee)}`] : []),
+              ...(Number(receipt.tip_amount) ? [`Tip ${money.format(receipt.tip_amount)}`] : []),
+              `Total ${money.format(receipt.total_amount)}`,
+            ];
+            const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" }));
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `smartdine-receipt-${reference}.txt`;
+            link.click();
+            URL.revokeObjectURL(url);
+          }
           return <details key={receipt.payment_id} className="rounded-xl border bg-white p-4">
             <summary className="cursor-pointer font-semibold">
-              {receipt.restaurant_name} · {receipt.table_number ? `Table ${receipt.table_number}` : "Order"} · #{receipt.order_id.slice(0, 8)} · {money.format(receipt.total_amount)}
+              {receipt.restaurant_name} · {source} · #{reference} · {money.format(receipt.total_amount)}
             </summary>
             <div className="mt-3 space-y-2 text-sm">
-              <p>{method} · Paid {new Date(receipt.paid_at).toLocaleString()}</p>
+              <p>{method} · Paid {paidAt}</p>
               <ul className="space-y-1">
                 {receipt.items.map((item, index) => <li key={index} className="flex justify-between gap-4">
                   <span>{item.quantity} × {item.name}</span>
@@ -76,7 +113,9 @@ export default function StaffReceipts() {
                 </li>)}
               </ul>
               <p>Subtotal {money.format(receipt.subtotal)} · Tip {money.format(receipt.tip_amount)}</p>
+              {deliveryFee > 0 && <p>Delivery {money.format(deliveryFee)}</p>}
               <p className="text-gray-600">Expires {new Date(receipt.expires_at).toLocaleString()}</p>
+              <button type="button" onClick={download} className="rounded border px-3 py-2">Download receipt</button>
             </div>
           </details>;
         })}

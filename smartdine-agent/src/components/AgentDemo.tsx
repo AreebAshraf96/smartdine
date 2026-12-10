@@ -9,20 +9,25 @@ import {
 } from "react";
 
 import ThemeToggle from "./ThemeToggle";
-import { DELIVERED_ORDER_MESSAGE, DISPATCHED_ORDER_MESSAGE, VERIFIED_ORDER_MESSAGE } from "@/lib/orderConfirmation";
+import type { ChatChoice } from "@/types";
+import { DELIVERED_ORDER_MESSAGE, DISPATCHED_ORDER_MESSAGE, PICKED_UP_MESSAGE, READY_FOR_PICKUP_MESSAGE, VERIFIED_ORDER_MESSAGE } from "@/lib/orderConfirmation";
 
 type Message = {
   role: "customer" | "agent";
   text: string;
+  choices?: ChatChoice[] | null;
+  createdAt?: string;
 };
 
 type OrderStatus = {
   order_number: number;
   payment_status: string;
   order_status: string;
+  fulfillment: string;
+  updated_at: string;
 };
 
-type SupportCase = { case_number: number; status: string; resolution: string | null };
+type SupportCase = { case_number: number; status: string; resolution: string | null; resolved_at: string | null };
 
 async function loadChat(customerRef: string, action: "resume" | "status", signal: AbortSignal) {
   const response = await fetch("/api/chat", {
@@ -45,13 +50,7 @@ export default function AgentDemo() {
   const [supportCase, setSupportCase] = useState<SupportCase | null>(null);
   const [historyError, setHistoryError] = useState("");
 
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      role: "agent",
-      text:
-        "Hello! Welcome to SmartDine. What would you like to order today? You can ask about our menu or save a draft order.",
-    },
-  ]);
+  const [messages, setMessages] = useState<Message[]>([]);
 
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -115,19 +114,19 @@ export default function AgentDemo() {
     });
   }, [messages, busy, order?.payment_status, order?.order_status, supportCase?.status]);
 
-  async function send(event?: FormEvent<HTMLFormElement>) {
+  async function send(event?: FormEvent<HTMLFormElement>, choice?: ChatChoice) {
     event?.preventDefault();
 
-    const text = input.trim();
+    const text = choice?.id ?? input.trim();
 
     if (!text || busy || !customerRef) return;
 
-    setInput("");
+    if (!choice) setInput("");
     setBusy(true);
 
     setMessages((previous) => [
       ...previous,
-      { role: "customer", text },
+      { role: "customer", text: choice?.title ?? text, createdAt: new Date().toISOString() },
     ]);
 
     try {
@@ -156,6 +155,8 @@ export default function AgentDemo() {
         ...previous,
         {
           role: "agent",
+          choices: data.choices,
+          createdAt: new Date().toISOString(),
           text:
             typeof data.reply === "string"
               ? data.reply
@@ -167,6 +168,7 @@ export default function AgentDemo() {
         ...previous,
         {
           role: "agent",
+          createdAt: new Date().toISOString(),
           text:
             error instanceof Error
               ? error.message
@@ -186,6 +188,7 @@ export default function AgentDemo() {
       ...previous,
       {
         role: "customer",
+        createdAt: new Date().toISOString(),
         text: "📸 [Uploaded Payment Screenshot: bank_transfer_receipt.jpg]",
       },
     ]);
@@ -209,6 +212,7 @@ export default function AgentDemo() {
         ...previous,
         {
           role: "agent",
+          createdAt: new Date().toISOString(),
           text:
             typeof data.reply === "string"
               ? data.reply
@@ -220,6 +224,7 @@ export default function AgentDemo() {
         ...previous,
         {
           role: "agent",
+          createdAt: new Date().toISOString(),
           text: error instanceof Error ? error.message : "Unable to record demo receipt.",
         },
       ]);
@@ -230,15 +235,27 @@ export default function AgentDemo() {
 
   const orderMessages: Message[] = [];
   if (order) {
-    const addUpdate = (text: string) => orderMessages.push({ role: "agent", text: `Order #${order.order_number}. ${text}` });
+    // Older orders have a single update time for their status messages.
+    const addUpdate = (text: string) => orderMessages.push({
+      role: "agent",
+      text: `Order #${order.order_number}. ${text}`,
+      createdAt: order.updated_at,
+    });
+    const pickup = order.fulfillment === "pickup";
     if (order.payment_status === "verified") addUpdate(VERIFIED_ORDER_MESSAGE);
-    if (order.order_status === "dispatched" || order.order_status === "delivered") addUpdate(DISPATCHED_ORDER_MESSAGE);
-    if (order.order_status === "delivered") addUpdate(DELIVERED_ORDER_MESSAGE);
+    if (order.order_status === "dispatched" || order.order_status === "delivered") addUpdate(pickup ? READY_FOR_PICKUP_MESSAGE : DISPATCHED_ORDER_MESSAGE);
+    if (order.order_status === "delivered") addUpdate(pickup ? PICKED_UP_MESSAGE : DELIVERED_ORDER_MESSAGE);
   }
   if (supportCase?.status === "resolved" && supportCase.resolution) {
-    orderMessages.push({ role: "agent", text: `Update on case #${supportCase.case_number}. ${supportCase.resolution}` });
+    orderMessages.push({
+      role: "agent",
+      text: `Update on case #${supportCase.case_number}. ${supportCase.resolution}`,
+      createdAt: supportCase.resolved_at ?? undefined,
+    });
   }
-  const visibleMessages = [...messages, ...orderMessages];
+  const visibleMessages = [...messages, ...orderMessages].sort(
+    (a, b) => (a.createdAt ? Date.parse(a.createdAt) : 0) - (b.createdAt ? Date.parse(b.createdAt) : 0),
+  );
 
   return (
     <section
@@ -331,6 +348,22 @@ export default function AgentDemo() {
             {message.text}
           </div>
         ))}
+
+        {!busy && messages.at(-1)?.choices?.length ? (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }} aria-label="Chat options">
+            {messages.at(-1)?.choices?.map((choice, index) => (
+              <button
+                key={choice.id}
+                type="button"
+                disabled={!customerRef}
+                onClick={() => void send(undefined, choice)}
+                style={{ background: "var(--input-bg)", color: "inherit", border: "1px solid var(--input-border)", borderRadius: 8, padding: "8px 12px", cursor: "pointer" }}
+              >
+                {index + 1}. {choice.title}
+              </button>
+            ))}
+          </div>
+        ) : null}
 
         {busy && (
           <p style={{ fontSize: 13, color: "var(--muted)" }}>

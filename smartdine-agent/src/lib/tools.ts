@@ -18,12 +18,14 @@ import { openSupportCase } from "./supportCases";
 import { menuOptions, resolveOptions } from "./menuOptions";
 import { placeOrder, type PlaceOrderFailure, type PlacedOrder } from "./orders";
 import type { Restaurant } from "./restaurant";
-import type { Draft, PaymentMethod } from "@/types";
+import type { Channel, Draft, Fulfillment, PaymentMethod } from "@/types";
 
 export type ToolContext = {
   restaurant: Restaurant;
   conversationId: string;
   customerRef: string;
+  fulfillment: Fulfillment | null;
+  channel: Channel;
 };
 
 type ToolArgs = Record<string, unknown>;
@@ -117,13 +119,13 @@ export const toolDefinitions: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   ),
   defineTool(
     "create_order",
-    "Place an explicitly requested order once all items and quantities are clear and the customer has provided a usable delivery address and payment method ('online_transfer' or 'cod'). Adds the restaurant's delivery fee, records the order, clears the cart and returns the order number and payment details. Only tell the customer the order is placed if this returns success: true.",
+    "Place an explicitly requested order once items, quantities, and payment ('online_transfer' or 'cod') are clear. Delivery requires the customer's address. Takeaway uses the restaurant's pickup location and has no delivery fee. Only confirm an order if this returns success: true.",
     {
       type: "object",
       properties: {
         delivery_address: {
           type: "string",
-          description: "The complete delivery address provided by the customer.",
+          description: "The complete delivery address provided by the customer. Omit for takeaway.",
         },
         payment_method: {
           type: "string",
@@ -142,7 +144,7 @@ export const toolDefinitions: OpenAI.Chat.Completions.ChatCompletionTool[] = [
             "Customer phone number if provided (defaults to their WhatsApp contact).",
         },
       },
-      required: ["delivery_address", "payment_method"],
+      required: ["payment_method"],
       additionalProperties: false,
     }
   ),
@@ -402,7 +404,13 @@ const ORDER_FAILURE_MESSAGES: Record<PlaceOrderFailure, string> = {
 };
 
 const createOrder: ToolHandler = async (args, ctx) => {
-  const deliveryAddress = optionalString(args.delivery_address);
+  const isPickup = ctx.fulfillment === "pickup";
+  if (!ctx.fulfillment || (isPickup ? !ctx.restaurant.chat.pickup : !ctx.restaurant.chat.delivery)) {
+    return { success: false, error: "This order type is unavailable. Ask the customer to type OPTIONS and choose an available order type." };
+  }
+  const deliveryAddress = isPickup
+    ? ctx.restaurant.chat.location ?? "Collect at the restaurant"
+    : optionalString(args.delivery_address);
   if (!deliveryAddress) {
     return { success: false, error: "Delivery address is required to place an order." };
   }
@@ -420,6 +428,8 @@ const createOrder: ToolHandler = async (args, ctx) => {
     conversationId: ctx.conversationId,
     customerRef: ctx.customerRef,
     deliveryAddress,
+    fulfillment: ctx.fulfillment,
+    channel: ctx.channel,
     paymentMethod,
     customerName: optionalString(args.customer_name),
     customerPhone: optionalString(args.customer_phone),
@@ -448,7 +458,7 @@ const createOrder: ToolHandler = async (args, ctx) => {
   if (!order.bankDetails) {
     return {
       ...summary,
-      instruction: "Confirm the Cash on Delivery order using customer_message.",
+      instruction: "Confirm the order using customer_message.",
     };
   }
 
@@ -466,9 +476,27 @@ const createOrder: ToolHandler = async (args, ctx) => {
 };
 
 /** Customer-facing confirmation, also used if the model returns no text. */
-function orderConfirmationMessage(order: PlacedOrder, currency: string, language: unknown): string {
+export function orderConfirmationMessage(order: PlacedOrder, currency: string, language: unknown): string {
   const total = `${currency} ${order.totalAmount}`;
   const bank = order.bankDetails;
+  if (order.fulfillment === "pickup") {
+    const pickup = language === "roman_urdu"
+      ? `Ji, aap ka takeaway order #${order.orderNumber} lag gaya. Order ${order.deliveryAddress} se collect kar lein. Total ${total} hai.`
+      : language === "urdu"
+      ? `آپ کا ٹیک اوے آرڈر #${order.orderNumber} درج ہو گیا ہے۔ اسے ${order.deliveryAddress} سے لے لیں۔ کل رقم ${total} ہے۔`
+      : `Takeaway order #${order.orderNumber}. Collection: ${order.deliveryAddress}. Total: ${total}.`;
+    if (!bank) {
+      const payment = language === "roman_urdu" ? "Order lete waqt payment kar dijiyega."
+        : language === "urdu" ? "آرڈر لیتے وقت ادائیگی کر دیجیے۔"
+        : "Please pay when you collect.";
+      return `${pickup} ${payment}`;
+    }
+    return [
+      pickup,
+      `Please transfer the total to ${bank.accountTitle}, ${bank.accountNumber} (${bank.bankName}).`,
+      "Send your payment screenshot here so the team can verify it.",
+    ].join("\n");
+  }
 
   if (language === "roman_urdu") {
     if (!bank) return `Ji, aap ka order #${order.orderNumber} confirm ho gaya. Delivery par ${total} rider ko de dijiyega. Address: ${order.deliveryAddress}`;

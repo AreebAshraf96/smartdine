@@ -10,6 +10,7 @@ import {
   saveInboundReply,
 } from "@/lib/inboundEvents";
 import { getManagerPhone } from "@/lib/restaurant";
+import type { GuidedReply } from "@/lib/guidedMenu";
 import {
   downloadWhatsAppMedia,
   sendWhatsApp,
@@ -25,6 +26,7 @@ type IncomingMessage = {
   from?: string;
   type?: string;
   text?: { body?: string };
+  interactive?: { list_reply?: { id?: string }; button_reply?: { id?: string } };
   image?: { id?: string; mime_type?: string; caption?: string };
 };
 
@@ -104,11 +106,12 @@ async function processMessage(message: IncomingMessage): Promise<Outcome> {
 
   try {
     let reply = claim.reply;
+    let choices = claim.choices;
     if (reply === null) {
-      reply = await handleMessage(message, from);
-      await saveInboundReply(PROVIDER, id, claim.token, reply);
+      ({ reply, choices } = await handleMessage(message, from));
+      await saveInboundReply(PROVIDER, id, claim.token, reply, choices);
     }
-    await sendWhatsApp(from, reply, { required: true });
+    await sendWhatsApp(from, reply, { required: true, choices });
     await markInboundEventProcessed(PROVIDER, id, claim.token);
     return "done";
   } catch (error) {
@@ -122,14 +125,15 @@ async function processMessage(message: IncomingMessage): Promise<Outcome> {
   }
 }
 
-async function handleMessage(message: IncomingMessage, from: string) {
-  if (message.type === "text" && message.text?.body?.trim()) {
-    return (await answerMessage({
-      channel: "whatsapp", customerRef: from, text: message.text.body,
-    })).reply;
+async function handleMessage(message: IncomingMessage, from: string): Promise<GuidedReply> {
+  const text = message.type === "text" ? message.text?.body
+    : message.type === "interactive" ? message.interactive?.list_reply?.id ?? message.interactive?.button_reply?.id
+    : null;
+  if (typeof text === "string" && text.trim()) {
+    return answerMessage({ channel: "whatsapp", customerRef: from, text });
   }
-  if (message.type === "image" && message.image?.id) return handlePaymentReceipt(from, message.image.id);
-  return "Please type your message so I can help. If you are paying by bank transfer, send your payment screenshot as an image.";
+  if (message.type === "image" && message.image?.id) return { reply: await handlePaymentReceipt(from, message.image.id) };
+  return { reply: "Please type your message so I can help. If you are paying by bank transfer, send your payment screenshot as an image." };
 }
 
 /** Treats an image as a payment screenshot for the customer's latest transfer order. */
@@ -140,7 +144,7 @@ async function handlePaymentReceipt(customerRef: string, mediaId: string) {
   // clearer screenshot, still reaches the same order.
   const { data: order, error: lookupError } = await database
     .from("agent_orders")
-    .select("id, order_number, total_amount, restaurant_id, delivery_address, customer_name, customer_phone, agent_conversations!inner(channel)")
+    .select("id, order_number, total_amount, restaurant_id, delivery_address, customer_name, customer_phone, fulfillment, agent_conversations!inner(channel)")
     .eq("customer_ref", customerRef)
     .eq("restaurant_id", restaurantId())
     .eq("agent_conversations.channel", "whatsapp")
@@ -199,6 +203,7 @@ async function alertManagerOfReceipt(
     total_amount: number;
     restaurant_id: string;
     delivery_address: string;
+    fulfillment: string;
     customer_name: string | null;
     customer_phone: string;
   },
@@ -208,9 +213,9 @@ async function alertManagerOfReceipt(
     `🚨 *PAYMENT RECEIPT RECEIVED (#${order.order_number})*\n\n` +
     `*Customer:* ${order.customer_name || order.customer_phone}\n` +
     `*Amount to Verify:* PKR ${order.total_amount}\n` +
-    `*Address:* ${order.delivery_address}\n` +
+    `*${order.fulfillment === "pickup" ? "Collection" : "Address"}:* ${order.delivery_address}\n` +
     `*Receipt Screenshot (expires in 1 hour):* ${receiptUrl}\n\n` +
-    "Please check your bank app and dispatch the order!";
+    "Please verify the transfer in your bank app before preparing the order.";
 
   const managerPhone = await getManagerPhone(order.restaurant_id);
   if (!managerPhone) throw new Error("Receipt manager phone is not configured");

@@ -5,16 +5,19 @@ import { db } from "./db";
 import { resolveOptions } from "./menuOptions";
 import type { BankDetails, Restaurant } from "./restaurant";
 import { sendWhatsApp } from "./whatsapp";
-import type { DraftLine, PaymentMethod, PaymentStatus } from "@/types";
+import type { Channel, DraftLine, Fulfillment, PaymentMethod, PaymentStatus } from "@/types";
 
 export type PlaceOrderInput = {
   restaurant: Restaurant;
   conversationId: string;
   customerRef: string;
   deliveryAddress: string;
+  fulfillment: Fulfillment;
   paymentMethod: PaymentMethod;
   customerName: string | null;
   customerPhone: string | null;
+  channel?: Channel;
+  confirmation?: { id: string; items: DraftLine[]; total: number };
 };
 
 export type PlacedOrder = {
@@ -25,6 +28,7 @@ export type PlacedOrder = {
   deliveryFee: number;
   totalAmount: number;
   deliveryAddress: string;
+  fulfillment: Fulfillment;
   bankDetails: BankDetails | null;
 };
 
@@ -58,6 +62,9 @@ export async function placeOrder(
   const { restaurant, conversationId, paymentMethod } = input;
 
   const draft = await getDraft(conversationId);
+  if (input.confirmation && JSON.stringify(draft.items) !== JSON.stringify(input.confirmation.items)) {
+    return { ok: false, reason: "customisation_changed" };
+  }
   if (draft.items.length === 0) {
     return { ok: false, reason: "empty_cart" };
   }
@@ -70,9 +77,10 @@ export async function placeOrder(
 
   let changed = false;
   for (const line of draft.items) {
-    if (!line.options?.length) continue;
     const current = await lookupMenuItem(restaurant.id, line.menu_item_id);
-    const options = current?.is_available ? await resolveOptions(current.id, line.options.map(option => option.label)) : null;
+    const options = current?.is_available
+      ? line.options?.length ? await resolveOptions(current.id, line.options.map(option => option.label)) : []
+      : null;
     if (!current || !options) return { ok: false, reason: "customisation_changed" };
     const total = roundMoney(current.price + options.reduce((sum, option) => sum + option.price, 0));
     if (total !== line.unit_price) {
@@ -86,11 +94,22 @@ export async function placeOrder(
     return { ok: false, reason: "customisation_changed" };
   }
   const subtotal = cartSubtotal(draft.items);
-  const deliveryFee = restaurant.deliveryFee;
+  const deliveryFee = input.fulfillment === "pickup" ? 0 : restaurant.deliveryFee;
   const totalAmount = roundMoney(subtotal + deliveryFee);
+  if (input.confirmation && totalAmount !== input.confirmation.total) {
+    return { ok: false, reason: "customisation_changed" };
+  }
   const customerPhone = input.customerPhone ?? input.customerRef;
 
-  const { data, error } = await db()
+  const database = db();
+  const confirmation = input.confirmation;
+  const { data, error } = confirmation ? await database.rpc("place_agent_guided_order", {
+    target_conversation: conversationId, tenant: restaurant.id, confirmation: confirmation.id,
+    expected_items: draft.items, address: input.deliveryAddress, mode: input.fulfillment, payment: paymentMethod,
+    food_total: subtotal, delivery: deliveryFee,
+  }).then(result => ({
+    data: typeof result.data === "number" ? { order_number: result.data } : null, error: result.error,
+  })) : await database
     .from("agent_orders")
     .insert({
       restaurant_id: restaurant.id,
@@ -99,6 +118,7 @@ export async function placeOrder(
       customer_name: input.customerName,
       customer_phone: customerPhone,
       delivery_address: input.deliveryAddress,
+      fulfillment: input.fulfillment,
       items: draft.items,
       subtotal,
       delivery_fee: deliveryFee,
@@ -126,13 +146,14 @@ export async function placeOrder(
     deliveryFee,
     totalAmount,
     deliveryAddress: input.deliveryAddress,
+    fulfillment: input.fulfillment,
     bankDetails: paymentMethod === "online_transfer" ? restaurant.bankDetails : null,
   };
 
   // The order is now real. A failure to clear the cart must not be reported
   // as a failed order, or the customer could place it a second time.
   try {
-    await saveDraft(conversationId, { items: [], status: "draft" });
+    if (!confirmation) await saveDraft(conversationId, { items: [], status: "draft" });
   } catch (err) {
     console.error(
       `Order #${order.orderNumber} saved but its draft could not be cleared`,
@@ -140,7 +161,7 @@ export async function placeOrder(
     );
   }
 
-  if (paymentMethod === "cod") {
+  if (paymentMethod === "cod" && input.channel !== "web") {
     await notifyManagerOfCodOrder(restaurant, order, input.customerName, customerPhone);
   }
 
@@ -173,7 +194,7 @@ async function notifyManagerOfCodOrder(
     `🛵 *NEW COD ORDER (#${order.orderNumber})*`,
     "",
     `*Customer:* ${customer}`,
-    `*Address:* ${order.deliveryAddress}`,
+    `*${order.fulfillment === "pickup" ? "Collection" : "Address"}:* ${order.deliveryAddress}`,
     "*Items:*",
     itemLines,
     "",
@@ -181,7 +202,7 @@ async function notifyManagerOfCodOrder(
     `*Delivery Fee:* ${currency} ${order.deliveryFee}`,
     `*Total to Collect:* ${currency} ${order.totalAmount}`,
     "",
-    "Please start preparing the food and assign a rider!",
+    order.fulfillment === "pickup" ? "Please prepare the order for collection." : "Please start preparing the food and assign a rider!",
   ].join("\n");
 
   try {

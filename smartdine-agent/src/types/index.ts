@@ -50,3 +50,5 @@ export type AgentOrder = {
   created_at: string;
   updated_at: string;
 };
+export type ChatChoice = { id: string; title: string };
+export type Fulfillment = "delivery" | "pickup";

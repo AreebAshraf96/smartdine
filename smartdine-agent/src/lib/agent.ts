@@ -3,13 +3,15 @@ import "server-only";
 import OpenAI from "openai";
 
 import { cartSubtotal, getDraft } from "./cart";
+import { checkoutGuide, type CheckoutState } from "./checkoutGuide";
 import { db, restaurantId } from "./db";
+import { guidedReply, type GuidedReply } from "./guidedMenu";
 import { buildSystemPrompt } from "./prompt";
 import { getRestaurant, type Restaurant } from "./restaurant";
 import { activeCaseNumber } from "./supportCases";
-import { answerShortcut, checkAiTurn, classifyMessage, helpReply, limitsReply, reserveAiCall } from "./aiUsage";
+import { checkAiTurn, classifyMessage, helpReply, limitsReply, reserveAiCall } from "./aiUsage";
 import { runTool, toolDefinitions, type ToolContext } from "./tools";
-import type { Channel } from "@/types";
+import type { Channel, ChatChoice, Fulfillment } from "@/types";
 
 // Gemini via Google's OpenAI-compatible endpoint. The `openai` package is used
 // only as an HTTP client; requests go to Google, not OpenAI.
@@ -28,10 +30,8 @@ const MAX_TOOL_ROUNDS = 5;
 
 type ChatMessage = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 
-export type AgentReply = {
-  reply: string;
+export type AgentReply = GuidedReply & {
   conversationId: string;
-  escalated?: boolean;
 };
 
 export async function answerMessage(input: {
@@ -71,15 +71,23 @@ export async function answerMessage(input: {
     };
   }
 
-  const shortcut = classifyMessage(input.text);
-  if (shortcut && shortcut !== "off_topic") {
-    const result = await answerShortcut(shortcut, restaurant, conversation.id, input.text);
-    await saveMessage(conversation.id, "user", input.text, receivedAt);
-    await saveMessage(conversation.id, "assistant", result.reply);
+  const ctx: ToolContext = {
+    restaurant,
+    conversationId: conversation.id,
+    customerRef: input.customerRef,
+    channel: input.channel,
+    fulfillment: conversation.fulfillment ?? (restaurant.chat.delivery ? "delivery" : null),
+  };
+  const checkout = await checkoutGuide(ctx, conversation.guided_checkout, input.text);
+  const guided = checkout?.reply ? checkout : await guidedReply(checkout?.customerText ?? input.text, ctx);
+  if (guided) {
+    const { customerText, ...result } = guided;
+    await saveMessage(conversation.id, "user", customerText ?? input.text, receivedAt);
+    await saveMessage(conversation.id, "assistant", result.reply, undefined, result.choices);
     return { ...result, conversationId: conversation.id };
   }
 
-  const allowed = await checkAiTurn({ restaurantId: restaurant.id, conversationId: conversation.id }, shortcut === "off_topic");
+  const allowed = await checkAiTurn({ restaurantId: restaurant.id, conversationId: conversation.id }, classifyMessage(input.text) === "off_topic");
   if (allowed !== "allowed" || !process.env.GEMINI_API_KEY) {
     const reply = allowed === "redirect" ? helpReply
       : allowed === "cooldown" ? "Could you wait a few seconds and resend that? If you need a person, type SUPPORT."
@@ -94,13 +102,8 @@ export async function answerMessage(input: {
     getDraft(conversation.id),
   ]);
 
-  const ctx: ToolContext = {
-    restaurant,
-    conversationId: conversation.id,
-    customerRef: input.customerRef,
-  };
   const messages: ChatMessage[] = [
-    { role: "system", content: buildSystemPrompt(restaurant, draft) },
+    { role: "system", content: buildSystemPrompt(restaurant, draft, ctx.fulfillment) },
     ...history.map(message => message.role === "assistant" && typeof message.content === "string" && message.content.startsWith(`${restaurant.name} menu\n\n`)
       ? { role: "assistant" as const, content: "The current menu was shared. Use get_menu if dish details are needed." }
       : message),
@@ -129,7 +132,7 @@ async function findOrCreateConversation(
   tenantId: string,
   channel: Channel,
   customerRef: string
-): Promise<{ id: string; status: string }> {
+): Promise<{ id: string; status: string; fulfillment: Fulfillment | null; guided_checkout: CheckoutState | null }> {
   const database = db();
 
   // ignoreDuplicates returns no row when the conversation already exists,
@@ -145,7 +148,7 @@ async function findOrCreateConversation(
       },
       { onConflict: "restaurant_id,channel,customer_ref", ignoreDuplicates: true }
     )
-    .select("id, status")
+    .select("id, status, fulfillment, guided_checkout")
     .maybeSingle();
 
   if (upsertError) {
@@ -155,7 +158,7 @@ async function findOrCreateConversation(
 
   const { data: existing, error: selectError } = await database
     .from("agent_conversations")
-    .select("id, status")
+    .select("id, status, fulfillment, guided_checkout")
     .eq("restaurant_id", tenantId)
     .eq("channel", channel)
     .eq("customer_ref", customerRef)
@@ -171,11 +174,12 @@ async function saveMessage(
   conversationId: string,
   role: "user" | "assistant",
   body: string,
-  createdAt: string = new Date().toISOString()
+  createdAt: string = new Date().toISOString(),
+  choices?: ChatChoice[],
 ) {
   const { error } = await db()
     .from("agent_messages")
-    .insert({ conversation_id: conversationId, role, body, created_at: createdAt });
+    .insert({ conversation_id: conversationId, role, body, created_at: createdAt, choices: choices ?? null });
 
   if (error) {
     throw new Error(`Saving ${role} message failed: ${error.message}`);

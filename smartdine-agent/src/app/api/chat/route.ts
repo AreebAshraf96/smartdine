@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { answerMessage } from "@/lib/agent";
 import { db, restaurantId } from "@/lib/db";
+import { welcome } from "@/lib/guidedMenu";
+import { getRestaurant } from "@/lib/restaurant";
 
 const privateHeaders = { "Cache-Control": "private, no-store" };
 const demoRef = /^demo-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -46,15 +48,23 @@ export async function POST(req: Request) {
         .eq("customer_ref", customerRef)
         .maybeSingle();
       if (error) throw error;
-      if (!conversation) return NextResponse.json({ messages: [], order: null }, { headers: privateHeaders });
+      if (!conversation) {
+        const messages = [];
+        if (record.action === "resume") {
+          const restaurant = await getRestaurant(restaurantId());
+          const greeting = restaurant.isActive ? welcome(restaurant) : { reply: "This restaurant is currently unavailable." };
+          messages.push({ role: "agent", text: greeting.reply, choices: "choices" in greeting ? greeting.choices : undefined });
+        }
+        return NextResponse.json({ messages, order: null }, { headers: privateHeaders });
+      }
 
       const { data: order, error: orderError } = await database.from("agent_orders")
-        .select("order_number, payment_status, order_status")
+        .select("order_number, payment_status, order_status, fulfillment, updated_at")
         .eq("conversation_id", conversation.id)
         .order("created_at", { ascending: false }).order("id", { ascending: false })
         .limit(1).maybeSingle();
       if (orderError) throw orderError;
-      const support = await database.from("agent_support_cases").select("case_number,status,resolution")
+      const support = await database.from("agent_support_cases").select("case_number,status,resolution,resolved_at")
         .eq("conversation_id", conversation.id).eq("restaurant_id", restaurantId())
         .order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (support.error && !["PGRST205", "42P01"].includes(support.error.code)) throw support.error;
@@ -62,14 +72,14 @@ export async function POST(req: Request) {
       if (record.action === "status") return NextResponse.json({ order, supportCase }, { headers: privateHeaders });
 
       const { data: messages, error: messageError } = await database.from("agent_messages")
-        .select("role, body")
+        .select("role, body, choices, created_at")
         .eq("conversation_id", conversation.id)
         .order("created_at", { ascending: false }).order("id", { ascending: false })
         .limit(100);
       if (messageError) throw messageError;
       return NextResponse.json({
         messages: (messages ?? []).reverse().map(message => ({
-          role: message.role === "user" ? "customer" : "agent", text: message.body,
+          role: message.role === "user" ? "customer" : "agent", text: message.body, choices: message.choices, createdAt: message.created_at,
         })),
         order,
         supportCase,

@@ -6,6 +6,8 @@ import {
   VERIFIED_ORDER_MESSAGE,
   DISPATCHED_ORDER_MESSAGE,
   DELIVERED_ORDER_MESSAGE,
+  READY_FOR_PICKUP_MESSAGE,
+  PICKED_UP_MESSAGE,
 } from "../../../../../../smartdine-agent/src/lib/orderConfirmation";
 
 const messages = {
@@ -34,7 +36,7 @@ export async function POST(request: Request) {
 
     const db = getSupabaseAdmin();
     const { data: order, error } = await db.from("smartdine_whatsapp_staff_orders")
-      .select("id,agent_restaurant_id,receipt_storage_path")
+      .select("id,agent_restaurant_id,receipt_storage_path,fulfillment")
       .eq("id", input.id).in("restaurant_id", auth.memberships.map(m => m.restaurant_id)).maybeSingle();
     if (error) throw error;
     if (!order) return reply({ error: "Order not found" }, 404);
@@ -46,16 +48,19 @@ export async function POST(request: Request) {
       return reply({ url: data.signedUrl });
     }
     if (input.action === "deliver" && input.paymentConfirmed !== true) {
-      return reply({ error: "Confirm delivery and collection of any cash due" }, 400);
+      return reply({ error: "Confirm the handover and collection of any cash due" }, 400);
     }
     const result = await db.rpc("agent_update_managed_order", {
       tenant_id: order.agent_restaurant_id, manager_id: auth.userId, target_order: order.id, action: input.action,
     }).maybeSingle<{ order_number: number; customer_ref: string; channel: string }>();
     if (result.error) throw result.error;
     if (!result.data) return reply({ error: "The order changed or cannot make that transition" }, 409);
+    const pickupMessage = order.fulfillment === "pickup"
+      ? input.action === "dispatch" ? READY_FOR_PICKUP_MESSAGE : input.action === "deliver" ? PICKED_UP_MESSAGE : null
+      : null;
     try {
       await sendWhatsApp(result.data.customer_ref,
-        `Order #${result.data.order_number}. ${messages[input.action as keyof typeof messages]}`,
+        `Order #${result.data.order_number}. ${pickupMessage ?? messages[input.action as keyof typeof messages]}`,
         { required: true });
       return reply({ message: "Order updated and customer notified." });
     } catch (error) {

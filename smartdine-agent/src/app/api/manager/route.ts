@@ -79,7 +79,7 @@ export async function GET(request: Request) {
       if (signed.error) throw signed.error;
       return reply({ url: signed.data.signedUrl });
     }
-    const columns = "id,order_number,customer_name,delivery_address,items,total_amount,payment_method,payment_status,order_status,receipt_storage_path,agent_conversations!inner(channel)";
+    const columns = "id,order_number,customer_name,delivery_address,items,total_amount,payment_method,payment_status,order_status,receipt_storage_path,fulfillment,agent_conversations!inner(channel)";
     const orders = database.from("agent_orders");
     const [pending, recent, restaurant] = await Promise.all([
       orders.select(columns).eq("restaurant_id", tenant).neq("agent_conversations.channel", "whatsapp").eq("payment_status", "verification_pending")
@@ -110,7 +110,7 @@ export async function PATCH(request: Request) {
       return reply({ error: "Invalid order action" }, 400);
     }
     if (action === "deliver" && input.paymentConfirmed !== true) {
-      return reply({ error: "Confirm delivery and collection of any cash due" }, 400);
+      return reply({ error: "Confirm the handover and collection of any cash due" }, 400);
     }
     const database = db();
     const tenant = restaurantId();

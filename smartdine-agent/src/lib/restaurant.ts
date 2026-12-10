@@ -12,6 +12,14 @@ export type Restaurant = {
   deliveryFee: number;
   managerPhone: string | null;
   bankDetails: BankDetails | null;
+  chat: {
+    location: string | null;
+    hours: string | null;
+    offers: string | null;
+    delivery: boolean;
+    pickup: boolean;
+    dineIn: boolean;
+  };
 };
 
 export type BankDetails = {
@@ -21,7 +29,7 @@ export type BankDetails = {
 };
 
 const RESTAURANT_COLUMNS =
-  "id, name, description, instructions, currency, is_active, delivery_fee, manager_phone, bank_title, bank_account, bank_name";
+  "id,name,description,instructions,currency,is_active,delivery_fee,manager_phone,bank_title,bank_account,bank_name,chat_location,chat_hours,chat_offers,chat_delivery_enabled,chat_pickup_enabled,chat_dine_in_enabled";
 
 function nonEmpty(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
@@ -64,6 +72,14 @@ export async function getRestaurant(tenantId: string): Promise<Restaurant> {
     isActive: data.is_active === true,
     deliveryFee,
     managerPhone: nonEmpty(data.manager_phone),
+    chat: {
+      location: nonEmpty(data.chat_location),
+      hours: nonEmpty(data.chat_hours),
+      offers: nonEmpty(data.chat_offers),
+      delivery: data.chat_delivery_enabled,
+      pickup: data.chat_pickup_enabled,
+      dineIn: data.chat_dine_in_enabled,
+    },
     bankDetails:
       accountTitle && accountNumber && bankName
         ? { accountTitle, accountNumber, bankName }

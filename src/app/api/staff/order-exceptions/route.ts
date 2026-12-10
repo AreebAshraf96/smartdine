@@ -8,6 +8,48 @@ const headers = { "Cache-Control": "private, no-store" };
 function reply(data: object, status = 200) { return NextResponse.json(data, { status, headers }); }
 type Db = ReturnType<typeof getSupabaseAdmin>;
 
+async function findChatOrders(db: Db, restaurants: string[], search: string, orderNumber: number | null) {
+  const { data: links, error: linkError } = await db.from("agent_staff_restaurant_links")
+    .select("agent_restaurant_id").in("restaurant_id", restaurants);
+  if (linkError && ["PGRST205", "42P01"].includes(linkError.code)) return [];
+  if (linkError) throw linkError;
+  if (!links?.length) return [];
+
+  let query = db.from("agent_orders").select(
+    "id,order_number,order_status,payment_method,payment_status,total_amount,created_at,items,agent_restaurants!inner(name,currency),agent_conversations!inner(channel)",
+  ).in("restaurant_id", links.map(link => link.agent_restaurant_id))
+    .in("agent_conversations.channel", ["web", "whatsapp"]);
+  if (orderNumber !== null) query = query.eq("order_number", orderNumber);
+  else if (search) query = query.eq("id", search);
+
+  type ChatOrder = {
+    id: string; order_number: number; order_status: string; payment_method: string; payment_status: string;
+    total_amount: number; created_at: string; items: { name: string; quantity: number }[];
+    agent_restaurants: { name: string; currency: string };
+    agent_conversations: { channel: "web" | "whatsapp" };
+  };
+  const { data, error } = await query.order("created_at", { ascending: false })
+    .order("id").limit(40).overrideTypes<ChatOrder[], { merge: false }>();
+  if (error) throw error;
+  if (!data?.length) return [];
+  const refunds = await db.from("order_refunds")
+    .select("order_id,amount,currency,refunded_at,reason")
+    .in("order_id", data.map(order => order.id)).in("restaurant_id", restaurants)
+    .in("provider", ["chat_demo", "whatsapp"]);
+  if (refunds.error) throw refunds.error;
+  const refundsByOrder = new Map((refunds.data ?? []).map(refund => [refund.order_id, refund]));
+  return (data ?? []).map(order => ({
+    id: order.id, number: order.order_number, restaurant: order.agent_restaurants.name,
+    source: order.agent_conversations.channel, status: order.order_status, created_at: order.created_at,
+    items: order.items.map(({ name, quantity }) => ({ name, quantity })),
+    refund: refundsByOrder.get(order.id),
+    payment: {
+      method: order.payment_method === "cod" ? "pay_waiter" : "bank_transfer",
+      status: order.payment_status, currency: order.agent_restaurants.currency, total_amount: order.total_amount,
+    },
+  }));
+}
+
 export async function GET(request: Request) {
   await connection();
   try {
@@ -15,15 +57,23 @@ export async function GET(request: Request) {
     if (!auth.ok) return reply({ error: auth.error }, auth.status);
     const { searchParams } = new URL(request.url);
     const ids = auth.memberships.map(member => member.restaurant_id);
-    const searched = searchParams.get("orderId")?.trim();
-    if (searched && !UUID.test(searched)) return reply({ error: "Enter the full order ID" }, 400);
+    const searched = searchParams.get("orderId")?.trim() ?? "";
+    const numberMatch = /^(?:order\s*)?#?\s*(\d+)$/i.exec(searched);
+    const number = numberMatch ? Number(numberMatch[1]) : null;
+    if ((number !== null && (!Number.isSafeInteger(number) || number < 1 || number > 2147483647))
+      || (searched && number === null && !UUID.test(searched))) {
+      return reply({ error: "Enter a chat order number, such as #5, or the full order ID." }, 400);
+    }
 
     const db = getSupabaseAdmin();
+    if (number !== null) return reply({ orders: await findChatOrders(db, ids, searched, number) });
     let query = db.from("orders").select("id,restaurant_id,status,created_at").in("restaurant_id", ids);
     if (searched) query = query.eq("id", searched);
-    const { data: orders, error } = await query.order("created_at", { ascending: false }).limit(40);
+    const [{ data: orders, error }, chatOrders] = await Promise.all([
+      query.order("created_at", { ascending: false }).limit(40), findChatOrders(db, ids, searched, null),
+    ]);
     if (error) throw error;
-    if (!orders?.length) return reply({ orders: [] });
+    if (!orders?.length) return reply({ orders: chatOrders });
 
     const orderIds = orders.map(order => order.id);
     const [payments, refunds, restaurants] = await Promise.all([
@@ -34,12 +84,15 @@ export async function GET(request: Request) {
     if (payments.error) throw payments.error;
     if (refunds.error) throw refunds.error;
     if (restaurants.error) throw restaurants.error;
-    return reply({ orders: orders.map(order => ({
+    const qrOrders = orders.map(order => ({
       ...order,
+      source: "qr",
       restaurant: restaurants.data?.find(restaurant => restaurant.id === order.restaurant_id)?.name,
       payment: payments.data?.find(payment => payment.order_id === order.id),
       refund: refunds.data?.find(refund => refund.order_id === order.id),
-    })) });
+    }));
+    return reply({ orders: [...qrOrders, ...chatOrders]
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 40) });
   } catch (error) {
     console.error("Order exceptions GET", error);
     return reply({ error: "Unable to load order exceptions. Check that the operations migration has been applied." }, 500);
@@ -56,12 +109,31 @@ export async function POST(request: Request) {
     if (raw.length > 2000) return reply({ error: "Request too large" }, 413);
     const body: unknown = JSON.parse(raw);
     if (!body || typeof body !== "object" || Array.isArray(body)) return reply({ error: "Invalid order action" }, 400);
-    const { orderId, action, reason, cashReturned } = body as Record<string, unknown>;
+    const { orderId, action, reason, cashReturned, chat, fundsReturned } = body as Record<string, unknown>;
     if (typeof orderId !== "string" || !UUID.test(orderId) || (action !== "cancel" && action !== "refund")) {
       return reply({ error: "Invalid order action" }, 400);
     }
 
     const db = getSupabaseAdmin();
+    if (chat === true) {
+      if (action !== "refund") return reply({ error: "Use the chat order workflow to manage fulfillment." }, 400);
+      if (typeof reason !== "string" || !reason.trim() || reason.trim().length > 200) {
+        return reply({ error: "Enter a refund reason (up to 200 characters)" }, 400);
+      }
+      const { data, error } = await db.rpc("record_chat_order_refund", {
+        target_order: orderId, actor: auth.userId, refund_reason: reason.trim(), funds_returned: fundsReturned === true,
+      });
+      if (error && ["PGRST202", "42883"].includes(error.code)) {
+        return reply({ error: "Apply SQL 016 to enable chat refunds." }, 503);
+      }
+      if (error) throw error;
+      if (data === "recorded" || data === "already_refunded") return reply({ success: true });
+      if (data === "not_found") return reply({ error: "Chat order not found." }, 404);
+      if (data === "in_transit") return reply({ error: "This order is in transit. Confirm the handover before recording a refund." }, 409);
+      if (data === "unpaid") return reply({ error: "Only a confirmed payment can be refunded." }, 409);
+      if (data === "confirmation_required") return reply({ error: "Confirm the customer already received the full refund." }, 400);
+      return reply({ error: "Unable to record the chat refund. Check the refund details." }, 400);
+    }
     const { data: order, error } = await db.from("orders").select("id,restaurant_id,status")
       .eq("id", orderId).in("restaurant_id", auth.memberships.map(member => member.restaurant_id)).maybeSingle();
     if (error) throw error;

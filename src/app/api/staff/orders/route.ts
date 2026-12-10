@@ -74,12 +74,12 @@ export async function GET(request: Request) {
       items: Array<{ name: string; quantity: number; unit_price: number }>;
       whatsapp: {
         number: number; address: string; name: string | null; paymentMethod: string;
-        paymentStatus: string; receiptAvailable: boolean; currency: string;
+        paymentStatus: string; receiptAvailable: boolean; currency: string; fulfillment: string;
       };
     }> = [];
     if (view === "kitchen") {
       const { data, error: whatsappError } = await admin.from("smartdine_whatsapp_staff_orders")
-        .select("id,order_number,restaurant_id,customer_name,delivery_address,items,total_amount,payment_method,payment_status,order_status,receipt_storage_path,created_at,currency")
+        .select("id,order_number,restaurant_id,customer_name,delivery_address,items,total_amount,payment_method,payment_status,order_status,receipt_storage_path,created_at,currency,fulfillment")
         .in("restaurant_id", restaurants)
         .in("order_status", ["received", "preparing", "dispatched"])
         .in("payment_status", ["pending_transfer", "verification_pending", "verified", "paid", "cod_pending"])
@@ -92,7 +92,7 @@ export async function GET(request: Request) {
         whatsapp: {
           number: order.order_number, address: order.delivery_address, name: order.customer_name,
           paymentMethod: order.payment_method, paymentStatus: order.payment_status,
-          receiptAvailable: Boolean(order.receipt_storage_path), currency: order.currency,
+          receiptAvailable: Boolean(order.receipt_storage_path), currency: order.currency, fulfillment: order.fulfillment,
         },
       }));
     }

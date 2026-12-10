@@ -50,10 +50,14 @@ export async function answerShortcut(action: Exclude<Shortcut, "off_topic">, res
   }
   if (action === "track") {
     const { data, error } = await db().from("agent_orders")
-      .select("order_number,order_status,payment_status").eq("restaurant_id", restaurant.id)
+      .select("order_number,order_status,payment_status,fulfillment").eq("restaurant_id", restaurant.id)
       .eq("conversation_id", conversationId).order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (error) throw error;
-    return { reply: data ? `Order #${data.order_number} is ${data.order_status.replaceAll("_", " ")}. Payment status: ${data.payment_status.replaceAll("_", " ")}.` : "I couldn’t find an order in this chat. Type MENU to start one or SUPPORT if you need help." };
+    if (!data) return { reply: "I couldn’t find an order in this chat. Type OPTIONS to start one or SUPPORT if you need help." };
+    const status = data.fulfillment === "pickup" && data.order_status === "dispatched" ? "ready to collect"
+      : data.fulfillment === "pickup" && data.order_status === "delivered" ? "collected"
+      : data.order_status.replaceAll("_", " ");
+    return { reply: `Order #${data.order_number} is ${status}. Payment status: ${data.payment_status.replaceAll("_", " ")}.` };
   }
 
   const { data, error } = await db().from("agent_menu_items").select("name,price")

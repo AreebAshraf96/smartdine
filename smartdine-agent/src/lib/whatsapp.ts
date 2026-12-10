@@ -1,5 +1,6 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type { ChatChoice } from "../types";
 
 export function validMetaSignature(raw: string, signature: string | null) {
   const secret = process.env.META_APP_SECRET;
@@ -10,7 +11,7 @@ export function validMetaSignature(raw: string, signature: string | null) {
   return timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(received, "hex"));
 }
 
-export async function sendWhatsApp(to: string, text: string, options: { required?: boolean } = {}) {
+export async function sendWhatsApp(to: string, text: string, options: { required?: boolean; choices?: ChatChoice[] } = {}) {
   const token = process.env.WHATSAPP_ACCESS_TOKEN;
   const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
   const version = process.env.WHATSAPP_GRAPH_API_VERSION ?? "v23.0";
@@ -19,10 +20,33 @@ export async function sendWhatsApp(to: string, text: string, options: { required
     console.warn("WhatsApp credentials not set; skipping message");
     return;
   }
+  const choices = options.choices ?? [];
+  const interactiveBody = `${text}\n\nChoose an option or reply with its number.`;
+  const numberedTitle = (title: string, index: number, limit: number) =>
+    Array.from(`${index + 1}. ${title}`).slice(0, limit).join("");
+  const content = choices.length && interactiveBody.length <= 1024
+    ? {
+        type: "interactive",
+        interactive: choices.length <= 3 ? {
+          type: "button",
+          body: { text: interactiveBody },
+          action: { buttons: choices.map(({ id, title }, index) => ({ type: "reply", reply: { id, title: numberedTitle(title, index, 20) } })) },
+        } : {
+          type: "list",
+          body: { text: interactiveBody },
+          action: { button: "Choose an option", sections: [{ rows: choices.map(({ id, title }, index) => ({ id, title: numberedTitle(title, index, 24) })) }] },
+        },
+      }
+    : {
+        type: "text",
+        text: { preview_url: false, body: choices.length
+          ? `${text.slice(0, 3000)}\n\nReply with a number:\n${choices.map(({ title }, index) => numberedTitle(title, index, 80)).join("\n")}`
+          : text.slice(0, 4000) },
+      };
   const response = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(phoneId)}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "text", text: { preview_url: false, body: text.slice(0, 4000) } })
+    body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to, ...content }),
   });
   if (!response.ok) {
     const errorText = await response.text();

@@ -1,6 +1,8 @@
 # SmartDine WhatsApp AI Agent — Status
 
-**Last updated:** 2026-12-09 · **Branch:** `feature/standalone-ai-agent` · **App:** `smartdine-agent/` (Next.js, port 3001)
+**Last updated:** 2026-12-10 · **Branch:** `feature/standalone-ai-agent` · **App:** `smartdine-agent/` (Next.js, port 3001)
+
+- The browser chat places order and case updates alongside chat messages using their saved timestamps. Order milestones share the order's last update time.
 
 - Local hardening adds migration `005_private_receipts_and_inbound_replies.sql` (applied to development), private screenshots with one-hour manager links, restaurant and channel checks, and reply reuse after a failed customer send. Unsupported message types now receive a text prompt.
 - A crash during Gemini tool execution or before saving the reply can still repeat side effects. Receipt alert failures now trigger a retry. The manager queue is active in development. The browser demo was verified after payment approval and a page refresh, and order updates appear automatically in chat. Durable COD alerts and a live WhatsApp test remain pending.
@@ -13,9 +15,9 @@ This is the single source of truth for what is done, what is left, and what to d
 
 A WhatsApp ordering assistant for home kitchens and small food businesses. A customer chats on WhatsApp; the agent (Google Gemini) shows the menu, builds a cart, takes the delivery address and payment choice, saves the order, and alerts the restaurant manager on WhatsApp.
 
-It is a **separate app** from the main SmartDine QR ordering app. It shares the same Supabase project (`smartdine-dev`) but only uses its own `agent_*` tables.
+The agent runs as a separate Next.js app in the same checkout on `feature/standalone-ai-agent`. Both apps share Supabase. A restaurant link connects WhatsApp orders, payments, reports, staff receipts, and support cases to the main staff dashboard.
 
-> **Repository note:** `main` deleted `smartdine-agent/` (PR #7). Agent work lives only on `feature/standalone-ai-agent` and **cannot be merged into `main`** without conflicts. Moving the agent to its own repository is an open decision (see Next steps).
+The step-by-step menu supports buttons and numbered replies, quantities, paid extras, ingredient removals, cart cancellation, and explicit checkout review. Apply SQL 017 to activate it. Live Meta testing, a menu PDF, and live card payment setup are still pending.
 
 ---
 
@@ -33,6 +35,7 @@ It is a **separate app** from the main SmartDine QR ordering app. It shares the 
 | History | Customer message is saved only after a successful turn, so a retried message is never acted on twice. | Live retry test: "add 1" stayed 1 |
 | Code structure | `src/lib/`: `agent.ts` (turn loop), `tools.ts`, `cart.ts`, `orders.ts`, `restaurant.ts`, `prompt.ts`, `inboundEvents.ts`, `whatsapp.ts`, `db.ts`. | `npm run typecheck` passes |
 | Demo UI | Local chat at http://localhost:3001 with dark mode toggle (saved, follows OS by default, no flash). | Manual |
+| Guided chat | Quick options for orders, menu, configured location/hours and offers, tracking and team handoff. Delivery and takeaway share the staff order queue. Dine-in directs customers to the table QR. | Local code; SQL 011 and live Meta test pending |
 
 ### Database migrations (`sql/`, run in Supabase SQL Editor, in order)
 
@@ -46,15 +49,22 @@ It is a **separate app** from the main SmartDine QR ordering app. It shares the 
 | `006_manager_queue.sql` | Manager access and order transitions | Applied in development |
 | `007_shared_staff_orders.sql` | Shared WhatsApp Orders tab | Applied and tested in development |
 | `008_menu_item_options.sql` | Agent extras and ingredient removals | Applied in development |
-| `009_support_cases.sql` | Numbered cases and handoff | Supabase activation pending |
-| `010_ai_usage_limits.sql` | Chat throttling and restaurant Gemini allowance | Supabase activation pending |
+| `009_support_cases.sql` | Numbered cases and handoff | Applied in development |
+| `010_ai_usage_limits.sql` | Chat throttling and restaurant Gemini allowance | User confirmed activation |
+| `011_guided_chat.sql` | Guided choices, restaurant options, order type and staff queue display | Confirmed in development |
+| `012_chat_sales_and_receipts.sql` | Paid WhatsApp sales, separate demo reporting, and seven-day staff receipts | Confirmed in development |
+| `013_staff_chat_payment_verification.sql` | Bank transfer review in SmartDine’s shared Payments tab | Confirmed in development |
+| `014_staff_chat_order_fulfillment.sql` | Approved chat orders, order history, and dispatch/delivery in SmartDine’s Orders tab | Confirmed in development |
+| `015_staff_dashboard_unread.sql` | Restaurant-scoped unread activity counts across staff dashboard tabs | Confirmed in development |
+| `016_staff_chat_refunds.sql` | Simulated browser refunds and records for confirmed manual WhatsApp refunds | Demo Order #5 refund confirmed in development |
+| `017_step_by_step_checkout.sql` | Persisted guided ordering, cart review and duplicate-safe checkout | Pending in Supabase |
 
 ---
 
 ## 3. Left / known issues ⚠️
 
 **Blocking real customers**
-1. **WhatsApp is not connected and has never been tested live.** No Meta app credentials, no public HTTPS URL. `META_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` are blank.
+1. **WhatsApp is not connected and has never been tested live.** No Meta app credentials, no public HTTPS URL. Meta credentials and a public webhook are required for the live run.
 2. **COD manager alerts are only logged** until WhatsApp credentials exist, so the restaurant would not hear about COD orders.
 3. **Verify receipt privacy on a live Meta test number.** Migration 005 is applied. Existing restaurant rows and previously public links still need review.
 4. **Verify WhatsApp progress notifications.** The browser manager queue works in development. Test customer messages for payment approval, dispatch and delivery on WhatsApp.

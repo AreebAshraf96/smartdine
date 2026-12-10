@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import StaffChatPayments from "@/components/StaffChatPayments";
 
 type Payment = {
   id: string;
@@ -129,6 +130,7 @@ export default function StaffPayments() {
 
   return (
     <section className="space-y-4">
+      <StaffChatPayments />
       <header>
         <h2 className="text-xl font-bold">
           Pending Cash Approvals
