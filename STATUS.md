@@ -4,7 +4,7 @@
 
 This is the single source of truth for what is done, what is left, and what to do next on the QR ordering app. **Update it whenever you finish or start a piece of work.** Setup and usage details live in [README.md](README.md).
 
-> This checkout includes the [chat agent](smartdine-agent/STATUS.md). The [qr branch](https://github.com/AreebAshraf96/smartdine/tree/qr) runs the website independently. Both apps share the Supabase project `smartdine-dev` but use different tables.
+> This checkout includes the [chat agent](smartdine-agent/STATUS.md). The [main branch](https://github.com/AreebAshraf96/smartdine/tree/main) runs the website independently. Both apps share the Supabase project `smartdine-dev` but use different tables.
 
 ---
 
@@ -44,7 +44,7 @@ An order only reaches the kitchen after payment is confirmed (`confirm_payment_a
 
 | Feature | Where | Notes |
 | --- | --- | --- |
-| Table-specific menu from QR code | `/r/[qr]`, `CustomerMenu.tsx` | Categories, cart, special instructions, max 10 per item / 50 per order |
+| Table-specific menu from QR code | `/r/[main]`, `CustomerMenu.tsx` | Categories, cart, special instructions, max 10 per item / 50 per order |
 | Place order (idempotent) | `POST /api/orders` → `place_pending_order` | Prices are set by the database, never trusted from the browser |
 | Order access token | `customerOrderAccess.ts` | Only the phone that placed the order can view/pay/review it; token hash stored in `order_access_tokens` |
 | Pay cash or card, with optional tip | `CustomerExtras.tsx`, `/api/customer/payment-choice` | Card = Stripe test Checkout, or simulated when `SMARTDINE_DEMO_PAYMENTS=true` (dev only) |

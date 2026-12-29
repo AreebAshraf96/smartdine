@@ -7,7 +7,7 @@ QR-based restaurant ordering with customer checkout, an owner dashboard, and man
 ## Choose a branch
 
 - [agent](https://github.com/AreebAshraf96/smartdine/tree/agent) includes the QR website and shared staff dashboard on port 3000, plus the chatbot and WhatsApp webhook on port 3001.
-- [qr](https://github.com/AreebAshraf96/smartdine/tree/qr) runs the QR website and staff dashboard on port 3000. Choose this for a website-only checkout. Linked chat workflows require the agent database setup.
+- [main](https://github.com/AreebAshraf96/smartdine/tree/main) runs the QR website and staff dashboard on port 3000. Choose this for a website-only checkout. Linked chat workflows require the agent database setup.
 
 ## Project status
 
