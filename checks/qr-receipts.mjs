@@ -1,0 +1,41 @@
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const fs = require('node:fs'), assert = require('node:assert/strict');
+const { PGlite } = require('@electric-sql/pglite');
+(async () => {
+    const db = new PGlite();
+    const id = n => '00000000-0000-4000-a000-' + String(n).padStart(12, '0');
+    const file = fs.readdirSync('supabase/migrations').find(f => f.includes('extra_prices_and_receipts'));
+    await db.exec(`
+ create role anon; create role authenticated; create role service_role;
+ create table menu_items (id uuid primary key,restaurant_id uuid);
+ create table menu_item_options(id uuid primary key,menu_item_id uuid,kind text,label text,price numeric);
+ create table orders(id uuid primary key,restaurant_id uuid,table_session_id uuid,total_amount numeric,status text);
+ create table order_items(id uuid primary key,order_id uuid,menu_item_id uuid,item_name text,quantity int,unit_price numeric,special_instructions text,created_at timestamptz default now());
+ create table restaurants(id uuid,name text);
+ create table restaurant_tables(id uuid,table_number int,restaurant_id uuid);
+ create table table_sessions(id uuid,table_id uuid);
+ create table order_payment_choices(id uuid,order_id uuid,restaurant_id uuid,method text,provider text,currency text,subtotal numeric,tip_amount numeric,total_amount numeric,status text,paid_at timestamptz,updated_at timestamptz,created_at timestamptz);
+ create table order_receipts(payment_id uuid primary key,order_id uuid,restaurant_id uuid,restaurant_name text,table_number text,method text,provider text,currency text,subtotal numeric,tip_amount numeric,total_amount numeric,items jsonb,paid_at timestamptz,expires_at timestamptz);
+ create function place_pending_order(uuid,uuid,jsonb,text) returns jsonb language sql as $$select jsonb_build_object('orderId','${id(3)}','replayed',false)$$;
+ insert into restaurants values ('${id(1)}','Cafe');
+ insert into menu_items values ('${id(2)}','${id(1)}');
+ insert into orders values ('${id(3)}','${id(1)}',null,1000,'pending_approval');
+ insert into order_items (id,order_id,menu_item_id,item_name,quantity,unit_price,special_instructions)
+ values ('${id(4)}','${id(3)}','${id(2)}','Burger',2,500,null);
+ insert into menu_item_options values ('${id(5)}','${id(2)}','extra','Extra cheese',70), ('${id(6)}','${id(2)}','remove','No onions',0);
+ insert into order_payment_choices values ('${id(7)}','${id(3)}','${id(1)}','card','demo','PKR',1140,0,1140,'paid',now(),now(),now());
+ `);
+    await db.exec(fs.readFileSync('supabase/migrations/' + file, 'utf8'));
+    await db.query("select place_customized_pending_order($1,$2,$3::jsonb,'')", [id(9), id(10), JSON.stringify([{ id: id(2), quantity: 2, optionIds: [id(5), id(6)] }])]);
+    await db.query("select capture_smartdine_receipt($1)", [id(7)]);
+    const receipt = (await db.query('select items,total_amount from order_receipts')).rows[0];
+    assert.equal(Number(receipt.total_amount), 1140);
+    assert.equal(Number(receipt.items[0].unit_price), 570);
+    assert.match(receipt.items[0].special_instructions, /Extra cheese.*70.*No onions/i);
+    await db.exec("update menu_item_options set price=95 where kind='extra'");
+    assert.deepEqual((await db.query('select items from order_receipts')).rows[0].items, receipt.items);
+    assert.equal((await db.query("select has_column_privilege('service_role','public.menu_item_options','price','UPDATE') as allowed")).rows[0].allowed, true);
+    await db.close();
+    console.log('PASS: QR option pricing, removals, immutable totals and receipt line details');
+})().catch(error => { console.error(error.message, error.detail, error.where); process.exitCode = 1; });

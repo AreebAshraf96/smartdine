@@ -38,6 +38,7 @@ type Props = {
   qrId?: string;
   restaurantName: string;
   onBackToMenu: () => void;
+  onStatusChange?: (status: OrderStatus) => void;
   onOrderServed?: (order: TrackedOrder) => void;
 };
 
@@ -88,6 +89,7 @@ export default function OrderTracker({
   qrId,
   restaurantName,
   onBackToMenu,
+  onStatusChange,
   onOrderServed,
 }: Props) {
   const [order, setOrder] = useState<TrackedOrder | null>(null);
@@ -101,6 +103,10 @@ export default function OrderTracker({
 
   const formatPrice = (price: number) =>
     `PKR ${price.toLocaleString("en-PK")}`;
+
+  useEffect(() => {
+    if (order?.status) onStatusChange?.(order.status);
+  }, [order?.status, onStatusChange]);
 
   // Fetch current order status from API
   const fetchStatus = useCallback(
@@ -152,7 +158,8 @@ export default function OrderTracker({
 
   // Initial load
   useEffect(() => {
-    void fetchStatus(false);
+    const timer = setTimeout(() => void fetchStatus(false), 0);
+    return () => clearTimeout(timer);
   }, [fetchStatus]);
 
   // 1-minute polling interval (as requested by user)
@@ -174,12 +181,12 @@ export default function OrderTracker({
     if (!showCelebration) return;
 
     if (celebrationCountdown <= 0) {
-      setShowCelebration(false);
-      if (order && onOrderServed) {
-        onOrderServed(order);
-      }
-      onBackToMenu();
-      return;
+      const finish = window.setTimeout(() => {
+        setShowCelebration(false);
+        if (order && onOrderServed) onOrderServed(order);
+        onBackToMenu();
+      }, 0);
+      return () => window.clearTimeout(finish);
     }
 
     const timer = setTimeout(() => {
@@ -204,7 +211,7 @@ export default function OrderTracker({
     if (diffMins === 0) return "Just now";
     if (diffMins === 1) return "1 min ago";
     return `${diffMins} mins ago`;
-  }, [order?.createdAt, lastRefreshedAt]);
+  }, [order, lastRefreshedAt]);
 
   const shortOrderId = orderId.slice(0, 8);
 

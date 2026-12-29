@@ -1,12 +1,22 @@
 # SmartDine QR Ordering App: Status
 
-**Last updated:** 2026-12-09 · **Branch:** `main` · **App:** repo root (Next.js 16, port 3000)
+**Last updated:** 2026-12-30 · **Branch:** `qr` · **App:** repo root (Next.js 16, port 3000)
 
 This is the single source of truth for what is done, what is left, and what to do next on the QR ordering app. **Update it whenever you finish or start a piece of work.** Setup and usage details live in [README.md](README.md).
 
-> The WhatsApp AI agent is a separate app on branch `feature/standalone-ai-agent`, with its own `smartdine-agent/STATUS.md`. Both apps share the Supabase project `smartdine-dev` but use different tables.
+> The QR website includes the staff dashboard. Install the [agent branch](https://github.com/AreebAshraf96/smartdine/tree/agent) separately for chat ordering and linked staff operations.
 
 ---
+
+## Local verification
+
+Both apps passed production builds. An isolated restaurant covered cash approval, duplicate approval rejection, kitchen service, simulated card checkout and refund, unpaid cancellation, table controls, waiter calls, order and dish ratings, owner analytics, reconciliation and two CSV downloads. A phone-sized Chrome session verified QR extras in the cart and the unpaid status after refresh. The receipt lifetime in the database was seven days. SQL tests cover receipt details and extra pricing. Stripe and real card settlement remain unverified.
+
+## Payment and ordering updates
+
+Apply [the extra pricing and QR receipt update](supabase/migrations/202612110001_extra_prices_and_receipts.sql) after the QR menu options and seven-day receipts updates. Staff can edit extra prices under Manage Menu. QR receipts include the selected customizations and their checkout prices for new orders. Active older receipts can recover labels from matching stored order lines.
+
+Agent updates [018](https://github.com/AreebAshraf96/smartdine/blob/agent/smartdine-agent/sql/018_reliable_chat_turns.sql) and [019](https://github.com/AreebAshraf96/smartdine/blob/agent/smartdine-agent/sql/019_chat_alerts_and_cancellations.sql) enable queued chat, payment detail cards, owner and manager cancellation of unpaid chat orders, and retryable notifications. Staff should review submitted bank screenshots before cancellation.
 
 ## 1. What this is
 
@@ -72,6 +82,8 @@ An order only reaches the kitchen after payment is confirmed (`confirm_payment_a
 | `202611200002_table_management.sql` | Table archiving | ✅ |
 | `202611200003_refunds_reconciliation.sql` | Refunds, cancellations, reconciliation | ✅ |
 | `202611290001_order_access_tokens.sql` | Customer order access tokens | ✅ 2026-11-29 |
+| `202612090001_menu_item_options.sql` | QR menu options | Required before extra pricing |
+| `202612110001_extra_prices_and_receipts.sql` | Extra prices and itemized QR receipts | Applied in development. Live QR checkout confirmed option labels, removal and prices. |
 
 ---
 
@@ -81,7 +93,7 @@ An order only reaches the kitchen after payment is confirmed (`confirm_payment_a
 1. **The core database schema is not in the repo.** The app uses `restaurants`, `menu_items`, `menu_categories`, `orders`, `order_items`, `table_sessions`, `restaurant_tables`, `restaurant_staff`, `order_payment_choices`, `waiter_requests`, `order_feedback`, `dish_reviews` and the functions `place_pending_order` and `confirm_payment_and_release`, but none of these are defined in `supabase/migrations/`. They exist only in `smartdine-dev`. Until they are exported, nobody can create a fresh database (production, staging, tests or a new restaurant), the security review cannot cover pricing and payment release, and losing the dev database would lose them.
 2. **Stripe has never been run end to end.** Checkout, webhook and refunds are implemented for test mode only. Real card payments are not built.
 3. **Not deployed**, with no monitoring or backups.
-4. **No automated tests or CI.** `package.json` has no `test` script and there is no `.github/` workflow.
+4. **CI pending.** Run both QR checks under `checks/` as described in the root README. They cover menu permissions, extra prices and receipt details.
 
 **Important**
 5. Restaurant onboarding (new restaurant, menu, staff accounts) is manual in Supabase; branding is not built.
@@ -152,4 +164,4 @@ npm run build               # production build
 
 The storefront has responsive menu cards, demo dish photos and descriptions, and a consistent SmartDine palette. Apply `202612090001_menu_item_options.sql` to enable priced extras and free ingredient removals. The server verifies options and calculates the price for every selected portion.
 
-The staff dashboard includes Support cases for linked agent restaurants. Apply [agent SQL 009](https://github.com/AreebAshraf96/smartdine/blob/feature/standalone-ai-agent/smartdine-agent/sql/009_support_cases.sql) after 008. TypeScript and isolated tests passed for tenant access, duplicate requests and case transitions. Supabase activation and live WhatsApp delivery still need verification.
+The AI branch connects chat orders to staff payment review, fulfillment, history, analytics, receipts, refunds, and support cases. Follow the [agent setup and database checklist](https://github.com/AreebAshraf96/smartdine/blob/agent/smartdine-agent/STATUS.md). The browser demo and QR site can run locally. Live WhatsApp, live card payments, and a production deployment are pending.
