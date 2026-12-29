@@ -11,7 +11,7 @@ See [the website setup](../README.md), [chat reliability settings](README.md#rel
 From the SmartDine repository:
 
 ```powershell
-git switch agent
+git switch feature/standalone-ai-agent
 cd smartdine-agent
 npm install
 ```

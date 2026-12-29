@@ -1,6 +1,6 @@
 # SmartDine QR Ordering App: Status
 
-**Last updated:** 2026-12-30 · **Branch:** `agent` · **App:** repo root (Next.js 16, port 3000)
+**Last updated:** 2026-12-30 · **Branch:** `feature/standalone-ai-agent` · **App:** repo root (Next.js 16, port 3000)
 
 This is the single source of truth for what is done, what is left, and what to do next on the QR ordering app. **Update it whenever you finish or start a piece of work.** Setup and usage details live in [README.md](README.md).
 

@@ -37,7 +37,7 @@ smartdine/                       # existing QR ordering app (leave unchanged)
 ## Run locally (PowerShell)
 
 ```powershell
-git switch agent
+git switch feature/standalone-ai-agent
 cd smartdine-agent
 npm install
 Copy-Item .env.example .env.local

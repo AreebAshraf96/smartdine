@@ -6,7 +6,7 @@ QR-based restaurant ordering with customer checkout, an owner dashboard, and man
 
 ## Choose a branch
 
-- [agent](https://github.com/AreebAshraf96/smartdine/tree/agent) includes the QR website and shared staff dashboard on port 3000, plus the chatbot and WhatsApp webhook on port 3001.
+- [feature/standalone-ai-agent](https://github.com/AreebAshraf96/smartdine/tree/feature/standalone-ai-agent) includes the QR website and shared staff dashboard on port 3000, plus the chatbot and WhatsApp webhook on port 3001.
 - [main](https://github.com/AreebAshraf96/smartdine/tree/main) runs the QR website and staff dashboard on port 3000. Choose this for a website-only checkout. Linked chat workflows require the agent database setup.
 
 ## Project status
@@ -25,7 +25,7 @@ QR-based restaurant ordering with customer checkout, an owner dashboard, and man
 ### First-time setup
 
 ```powershell
-git clone --branch agent https://github.com/AreebAshraf96/smartdine.git
+git clone --branch feature/standalone-ai-agent https://github.com/AreebAshraf96/smartdine.git
 cd smartdine
 npm ci
 ```
@@ -61,8 +61,8 @@ Open **http://localhost:3000**. Stop with **Ctrl+C**. If Next.js switches to por
 ```powershell
 git status
 git fetch origin
-git switch agent
-git pull --ff-only origin agent
+git switch feature/standalone-ai-agent
+git pull --ff-only origin feature/standalone-ai-agent
 npm ci
 npm run dev
 ```
@@ -89,7 +89,7 @@ The five QR UUIDs are **demo data**. They work only if the corresponding `restau
 
 ## Run the AI branch
 
-Use `agent` for the integrated website and chatbot. Start the website from the repository root on port 3000, then run `npm ci` and `npm run dev` in `smartdine-agent/` in a second terminal. The agent has its own `.env.local`. Both apps use the same Supabase project, with an explicit link from the agent restaurant to the staff restaurant. See the [agent setup](smartdine-agent/README.md) and the [database checklist](smartdine-agent/STATUS.md#database-migrations-sql-run-in-supabase-sql-editor-in-order).
+Use `feature/standalone-ai-agent` for the integrated website and chatbot. Start the website from the repository root on port 3000, then run `npm ci` and `npm run dev` in `smartdine-agent/` in a second terminal. The agent has its own `.env.local`. Both apps use the same Supabase project, with an explicit link from the agent restaurant to the staff restaurant. See the [agent setup](smartdine-agent/README.md) and the [database checklist](smartdine-agent/STATUS.md#database-migrations-sql-run-in-supabase-sql-editor-in-order).
 
 ### Where the workflows open
 

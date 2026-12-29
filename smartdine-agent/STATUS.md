@@ -1,6 +1,6 @@
 # SmartDine WhatsApp AI Agent — Status
 
-**Last updated:** 2026-12-30 · **Branch:** `agent` · **App:** `smartdine-agent/` (Next.js, port 3001)
+**Last updated:** 2026-12-30 · **Branch:** `feature/standalone-ai-agent` · **App:** `smartdine-agent/` (Next.js, port 3001)
 
 - The browser chat places order and case updates alongside chat messages using their saved timestamps. Order milestones share the order's last update time.
 
@@ -22,7 +22,7 @@ Common menu requests now bypass Gemini. Ambiguous messages still depend on model
 
 A WhatsApp ordering assistant for home kitchens and small food businesses. A customer chats on WhatsApp; the agent (Google Gemini) shows the menu, builds a cart, takes the delivery address and payment choice, saves the order, and alerts the restaurant manager on WhatsApp.
 
-The agent runs as a separate Next.js app in the same checkout on `agent`. Both apps share Supabase. A restaurant link connects WhatsApp orders, payments, reports, staff receipts, and support cases to the main staff dashboard.
+The agent runs as a separate Next.js app in the same checkout on `feature/standalone-ai-agent`. Both apps share Supabase. A restaurant link connects WhatsApp orders, payments, reports, staff receipts, and support cases to the main staff dashboard.
 
 The step-by-step menu supports buttons and numbered replies, quantities, paid extras, ingredient removals, cart cancellation, and explicit checkout review. Apply SQL 017 to activate it. Live Meta testing, a menu PDF, and live card payment setup are still pending.
 
