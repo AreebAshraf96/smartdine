@@ -5,7 +5,7 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
 
-type ReceiptItem = { name: string; quantity: number; unit_price: number };
+type ReceiptItem = { special_instructions?: string; name: string; quantity: number; unit_price: number };
 
 function escapeHtml(value: unknown) {
   return String(value ?? "").replace(/[&<>"']/g, character => ({
@@ -85,7 +85,7 @@ export async function GET(request: Request) {
     const itemRows = (receipt.items as ReceiptItem[]).map(item => `
         <tr>
           <td class="qty">${escapeHtml(item.quantity)}×</td>
-          <td>${escapeHtml(item.name)}<span class="each">${format(item.unit_price)} each</span></td>
+          <td>${escapeHtml(item.name)}${item.special_instructions ? `<span class="each">${escapeHtml(item.special_instructions)}</span>` : ""}<span class="each">${format(item.unit_price)} each</span></td>
           <td class="num">${format(item.quantity * item.unit_price)}</td>
         </tr>`).join("");
 

@@ -8,14 +8,15 @@ type Dish = { name: string; units: number; revenue: number; avgRating: number | 
 type Datum = { date: string; orders: number; revenue: number };
 type Report = {
   restaurantId: string; restaurantIds: string[]; days: number; timezone: string; partialData: boolean;
-  from:string|null;to:string|null;method:string;
-  paymentTotals:{cardCount:number;cashCount:number;cardAmount:number;cashAmount:number;cardTips:number;cashTips:number};
-  dailyPayments:{date:string;cardCount:number;cashCount:number;cardAmount:number;cashAmount:number;cardTips:number;cashTips:number;foodRevenue:number;totalCollected:number;orders:number}[];
+  from:string|null;to:string|null;method:string;view:string;chatSalesAvailable:boolean;
+  chatOrders:{number:number;paidAt:string;method:string;total:number}[];
+  paymentTotals:{cardCount:number;cashCount:number;cardAmount:number;cashAmount:number;cardTips:number;cashTips:number;transferCount:number;transferAmount:number};
+  dailyPayments:{date:string;cardCount:number;cashCount:number;cardAmount:number;cashAmount:number;cardTips:number;cashTips:number;transferCount:number;transferAmount:number;foodRevenue:number;totalCollected:number;orders:number}[];
   kpis: { revenue: number; tips: number; totalCollected: number; confirmedOrders: number; unitsSold: number; avgOrderValue: number; avgRating: number | null; feedbackCount: number; pendingCash: number };
   topHour: {hour:number;count:number}|null; topDay: {day:string;count:number}|null;
   hourly: {hour:number;count:number}[]; weekdays:{day:string;count:number}[];
   heatmap:{day:string;hours:number[]}[]; daily:Datum[];
-  dishes:Dish[]; paymentBreakdown:{card:number;cash:number};
+  dishes:Dish[]; paymentBreakdown:{card:number;cash:number;transfer:number};
   feedback:{order_id:string;rating:number;comment:string|null;created_at:string}[];
 };
 const money = (n:number) => `PKR ${Number(n||0).toLocaleString("en-PK", {maximumFractionDigits:0})}`;
@@ -28,6 +29,7 @@ export default function OwnerAnalytics() {
   const [email,setEmail] = useState(""); const [password,setPassword] = useState("");
   const [days,setDays] = useState(30);
   const [method,setMethod] = useState("all");
+  const [view,setView] = useState("live");
   const [custom,setCustom] = useState(false);
   const [from,setFrom] = useState("");
   const [to,setTo] = useState("");
@@ -53,6 +55,7 @@ export default function OwnerAnalytics() {
       const q=new URLSearchParams({days:String(days)});
       if(restaurantId)q.set("restaurantId",restaurantId);
       q.set("method",method);
+      q.set("view",view);
       if(custom && from && to){q.set("from",from);q.set("to",to);}
       const response=await fetch(`/api/staff/analytics?${q}`,{
         cache:"no-store",headers:{Authorization:`Bearer ${session.access_token}`},
@@ -62,7 +65,7 @@ export default function OwnerAnalytics() {
       setReport(data as Report);setError("");
     }catch(e){setError(e instanceof Error?e.message:"Unable to load report");}
     finally{setLoading(false);}
-  },[session,days,restaurantId,method,custom,from,to]);
+  },[session,days,restaurantId,method,view,custom,from,to]);
   useEffect(()=>{void load();},[load]);
 
   const chosen=useMemo(()=>report?.dishes.find(d=>d.name===selectedDish)??null,[report,selectedDish]);
@@ -107,13 +110,18 @@ export default function OwnerAnalytics() {
         </div>
       </header>
       <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-white p-4">
+        <label className="flex items-center gap-2 text-sm font-semibold">Sales
+          <select value={view} onChange={e=>{setReport(null);setView(e.target.value);}} className="rounded-lg border p-2 text-sm">
+            <option value="live">Live sales</option><option value="test">Test orders</option>
+          </select>
+        </label>
         <label className="text-sm font-semibold">Period</label>
         <select value={days} onChange={e=>setDays(Number(e.target.value))} className="rounded-lg border p-2 text-sm">
           <option value={1}>Today (Pakistan time)</option><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option>
         </select>
         <label className="text-sm font-semibold">Method</label>
         <select value={method} onChange={e=>setMethod(e.target.value)} className="rounded-lg border p-2 text-sm">
-          <option value="all">All payments</option><option value="card">Card / Demo card</option><option value="pay_waiter">Cash / Pay waiter</option>
+          <option value="all">All payments</option><option value="card">Card / Demo card</option><option value="pay_waiter">Cash</option><option value="bank_transfer">Bank transfer</option>
         </select>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={custom} onChange={e=>setCustom(e.target.checked)}/> Custom dates</label>
         {custom&&<><label className="text-xs">From (PKT)<input type="date" value={from} onChange={e=>setFrom(e.target.value)} className="ml-2 rounded border p-2"/></label>
@@ -125,36 +133,48 @@ export default function OwnerAnalytics() {
         <p className="text-xs text-slate-500">Confirmed paid orders only • {report?.timezone??"Asia/Karachi"}</p>
       </div>
       {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
+      {report?.chatSalesAvailable === false && <p className="rounded-lg border bg-amber-50 p-3 text-sm">Chat sales are unavailable until the chat reporting database update is applied.</p>}
       {report?.partialData && <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">Large dataset: showing the most recent 5,000 orders only. Use a shorter date range for a more complete picture.</div>}
-      {report && k && <>
+      {report?.view === view && k && <>
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Daily payment totals">
           {[
             ["Card orders",number(report.paymentTotals.cardCount),"Paid card / demo transactions"],
             ["Card amount",money(report.paymentTotals.cardAmount),"Includes card tips"],
-            ["Cash orders",number(report.paymentTotals.cashCount),"Kitchen-approved cash transactions"],
+            ["Cash orders",number(report.paymentTotals.cashCount),"Confirmed cash payments"],
             ["Cash amount",money(report.paymentTotals.cashAmount),"Includes cash tips"],
+            ["Bank transfer orders",number(report.paymentTotals.transferCount),"Verified transfers"],
+            ["Bank transfer amount",money(report.paymentTotals.transferAmount),"Includes delivery fees where applicable"],
             ["Card tips",money(report.paymentTotals.cardTips),"Shown within card amount"],
             ["Cash tips",money(report.paymentTotals.cashTips),"Shown within cash amount"],
           ].map(([title,value,detail])=><article key={title} className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">{title}</p><p className="mt-2 text-xl font-extrabold">{value}</p><p className="mt-1 text-xs text-slate-500">{detail}</p></article>)}
         </section>
         <section className="rounded-2xl border bg-white p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold">Daily cash & card register</h2>
+          <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold">Daily payment register</h2>
           <p className="text-sm text-slate-500">Every day in Pakistan time • amounts include tips • paid records only</p></div>
           <button type="button" className="rounded-lg border px-3 py-2 text-sm font-semibold" onClick={()=>{
-            const lines=[["Date","Card orders","Card amount PKR","Card tips PKR","Cash orders","Cash amount PKR","Cash tips PKR","Food revenue PKR","Total received PKR"],
-              ...report.dailyPayments.map(p=>[p.date,p.cardCount,p.cardAmount,p.cardTips,p.cashCount,p.cashAmount,p.cashTips,p.foodRevenue,p.totalCollected])];
+            const lines=[["Date","Card orders","Card amount PKR","Card tips PKR","Cash orders","Cash amount PKR","Cash tips PKR","Bank transfer orders","Bank transfer PKR","Food revenue PKR","Total received PKR"],
+              ...report.dailyPayments.map(p=>[p.date,p.cardCount,p.cardAmount,p.cardTips,p.cashCount,p.cashAmount,p.cashTips,p.transferCount,p.transferAmount,p.foodRevenue,p.totalCollected])];
             const csv=lines.map(row=>row.map(v=>`"${String(v).replaceAll('"','""')}"`).join(",")).join("\r\n");
             const href=URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
             const link=document.createElement("a");link.href=href;link.download="smartdine-daily-payments.csv";link.click();URL.revokeObjectURL(href);
           }}>Export daily CSV</button></div>
           <div className="mt-4 overflow-x-auto"><table className="min-w-[900px] w-full text-left text-sm"><thead><tr className="border-b bg-slate-50">
-            {["Date","Card #","Card PKR","Card tips","Cash #","Cash PKR","Cash tips","Food PKR","All collected"].map(h=><th key={h} className="p-3">{h}</th>)}
+            {["Date","Card #","Card PKR","Card tips","Cash #","Cash PKR","Cash tips","Transfer #","Transfer PKR","Food PKR","All collected"].map(h=><th key={h} className="p-3">{h}</th>)}
           </tr></thead><tbody>{report.dailyPayments.map(p=><tr key={p.date} className="border-b">
             <td className="p-3 font-semibold">{p.date}</td><td className="p-3">{p.cardCount}</td><td className="p-3">{money(p.cardAmount)}</td>
             <td className="p-3">{money(p.cardTips)}</td><td className="p-3">{p.cashCount}</td><td className="p-3">{money(p.cashAmount)}</td>
-            <td className="p-3">{money(p.cashTips)}</td><td className="p-3">{money(p.foodRevenue)}</td><td className="p-3 font-bold">{money(p.totalCollected)}</td>
+            <td className="p-3">{money(p.cashTips)}</td><td className="p-3">{p.transferCount}</td><td className="p-3">{money(p.transferAmount)}</td><td className="p-3">{money(p.foodRevenue)}</td><td className="p-3 font-bold">{money(p.totalCollected)}</td>
           </tr>)}</tbody></table>{!report.dailyPayments.length&&<p className="p-4 text-sm text-slate-500">No paid transactions for the selected filters.</p>}</div>
         </section>
+        {report.chatOrders.length > 0 && <section className="rounded-2xl border bg-white p-5">
+          <h2 className="text-xl font-bold">Recent paid {report.view === "test" ? "demo" : "WhatsApp"} orders</h2>
+          <ul className="mt-3 divide-y text-sm">
+            {report.chatOrders.map(order => <li key={order.number} className="flex flex-wrap justify-between gap-2 py-2">
+              <span>Order #{order.number} · {order.method === "bank_transfer" ? "Bank transfer" : "Cash"}</span>
+              <span>{new Intl.DateTimeFormat("en-PK", { dateStyle: "medium", timeZone: report.timezone }).format(new Date(order.paidAt))} · {money(order.total)}</span>
+            </li>)}
+          </ul>
+        </section>}
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Key performance indicators">
           {[
             ["Food revenue",money(k.revenue),"Paid order subtotals"],
@@ -162,7 +182,7 @@ export default function OwnerAnalytics() {
             ["Average ticket",money(k.avgOrderValue),"Excludes tips"],
             ["Units sold",number(k.unitsSold),"Across all dishes"],
             ["Tips collected",money(k.tips),"Reported separately"],
-            ["Total collected",money(k.totalCollected),"Food + tips"],
+            ["Total collected",money(k.totalCollected),"Includes tips and delivery fees"],
             ["Overall rating",k.avgRating===null?"No ratings":`${k.avgRating.toFixed(1)} / 5`,`${k.feedbackCount} order review(s)`],
             ["Pending cash",number(k.pendingCash),"Awaiting staff approval"],
           ].map(([title,value,sub])=><article key={title} className="rounded-2xl border bg-white p-4 shadow-sm">
@@ -239,7 +259,7 @@ export default function OwnerAnalytics() {
             </div></article>
           <article className="rounded-2xl border bg-white p-5"><h2 className="text-lg font-bold">Payment mix</h2><p className="text-xs text-slate-500">Confirmed paid orders by selected payment method</p>
             <div className="mt-5 grid grid-cols-2 gap-3"><div className="rounded-xl bg-slate-100 p-5"><p className="text-xs text-slate-600">Card / demo card</p><p className="mt-2 text-2xl font-black">{report.paymentBreakdown.card}</p></div>
-              <div className="rounded-xl bg-slate-100 p-5"><p className="text-xs text-slate-600">Cash / waiter</p><p className="mt-2 text-2xl font-black">{report.paymentBreakdown.cash}</p></div></div>
+              <div className="rounded-xl bg-slate-100 p-5"><p className="text-xs text-slate-600">Cash / waiter</p><p className="mt-2 text-2xl font-black">{report.paymentBreakdown.cash}</p></div><div className="rounded-xl bg-slate-100 p-5"><p className="text-xs text-slate-600">Bank transfer</p><p className="mt-2 text-2xl font-black">{report.paymentBreakdown.transfer}</p></div></div>
             <p className="mt-3 text-xs text-slate-500">Includes demo transactions. These are operational figures, not independently verified bank receipts or accounting profit.</p>
           </article>
         </section>

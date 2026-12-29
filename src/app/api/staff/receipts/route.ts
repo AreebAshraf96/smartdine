@@ -18,13 +18,25 @@ export async function GET(request: Request) {
 
     const restaurantIds = [...new Set(auth.memberships.map(membership => membership.restaurant_id))];
     const offset = page * PAGE_SIZE;
-    const { data, error } = await getSupabaseAdmin().from("order_receipts")
-      .select("payment_id, order_id, restaurant_name, table_number, method, provider, currency, subtotal, tip_amount, total_amount, items, paid_at, expires_at")
-      .in("restaurant_id", restaurantIds)
-      .gt("expires_at", new Date().toISOString())
-      .order("paid_at", { ascending: false })
-      .order("payment_id", { ascending: false })
-      .range(offset, offset + PAGE_SIZE);
+    const view = new URL(request.url).searchParams.get("view") ?? "live";
+    if (view !== "live" && view !== "test") {
+      return NextResponse.json({ error: "Invalid receipt view" }, { status: 400, headers });
+    }
+    const db = getSupabaseAdmin();
+    const now = new Date().toISOString();
+    const columns = "payment_id,order_id,restaurant_name,table_number,method,provider,currency,subtotal,tip_amount,total_amount,items,paid_at,expires_at";
+    function loadReceipts(select: string) {
+      const query = db.from("order_receipts").select(select)
+        .in("restaurant_id", restaurantIds)
+        .gt("expires_at", now)
+        .order("paid_at", { ascending: false })
+        .order("payment_id", { ascending: false })
+        .range(offset, offset + PAGE_SIZE);
+      return view === "test" ? query.in("provider", ["demo", "stripe_test", "chat_demo"])
+        : query.or("provider.is.null,provider.not.in.(demo,stripe_test,chat_demo)");
+    }
+    const combined = await loadReceipts(`${columns},chat_order_number,delivery_fee`);
+    const { data, error } = combined.error?.code === "42703" ? await loadReceipts(columns) : combined;
 
     if (error?.code === "PGRST205" || error?.code === "42P01") {
       return NextResponse.json({ error: "The receipts migration has not been applied to this database." }, { status: 503, headers });

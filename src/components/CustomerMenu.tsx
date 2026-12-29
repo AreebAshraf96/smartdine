@@ -91,7 +91,7 @@ function loadActiveOrder(qrId: string): StoredOrder | null {
     return {
       orderId: parsed.orderId!,
       accessToken: parsed.accessToken!,
-      status: typeof parsed.status === "string" ? parsed.status : "received",
+      status: typeof parsed.status === "string" ? parsed.status : "pending_approval",
       savedAt: parsed.savedAt!,
     };
   } catch (err) {
@@ -137,23 +137,30 @@ export default function CustomerMenu({
     const saved = loadActiveOrder(qrId);
     if (!saved) return;
 
-    setActiveOrderId(saved.orderId);
-    setActiveOrderToken(saved.accessToken);
-    setActiveOrderStatus(saved.status);
+    const restore = window.setTimeout(() => {
+      setActiveOrderId(saved.orderId);
+      setActiveOrderToken(saved.accessToken);
+      setActiveOrderStatus(saved.status);
+    }, 0);
+    const controller = new AbortController();
 
     // Always verify latest live status from server
     fetch(
       `/api/orders/${saved.orderId}/status?qrId=${encodeURIComponent(qrId)}`,
-      { headers: { [ORDER_TOKEN_HEADER]: saved.accessToken } }
+      { headers: { [ORDER_TOKEN_HEADER]: saved.accessToken }, signal: controller.signal }
     )
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data?.order?.status) {
+        if (data?.order?.status && !controller.signal.aborted) {
+          window.clearTimeout(restore);
+          setActiveOrderId(saved.orderId);
+          setActiveOrderToken(saved.accessToken);
           setActiveOrderStatus(data.order.status);
           saveActiveOrder(qrId, { ...saved, status: data.order.status });
         }
       })
       .catch(() => {});
+    return () => { controller.abort(); window.clearTimeout(restore); };
   }, [qrId]);
 
   const formatPrice = (price: number) =>
@@ -432,7 +439,7 @@ export default function CustomerMenu({
       const orderId = result.orderId;
       const accessToken = result.accessToken;
       const initialStatus =
-        typeof result.status === "string" ? result.status : "received";
+        typeof result.status === "string" ? result.status : "pending_approval";
 
       setOrderResult({
         orderId,
@@ -501,6 +508,7 @@ export default function CustomerMenu({
           qrId={qrId}
           restaurantName={restaurantName}
           onBackToMenu={() => goTo("menu")}
+          onStatusChange={setActiveOrderStatus}
           onOrderServed={(served) => {
             setActiveOrderStatus("served");
             if (qrId) {
@@ -560,6 +568,8 @@ export default function CustomerMenu({
                     <p className="text-xs font-bold uppercase tracking-wider text-emerald-900">
                       {activeOrderStatus === "served"
                         ? `Order Served (#${activeOrderId.slice(0, 8)})`
+                        : activeOrderStatus === "cancelled" ? `Order cancelled (#${activeOrderId.slice(0, 8)})`
+                      : activeOrderStatus === "pending_approval" ? `Awaiting payment (#${activeOrderId.slice(0, 8)})`
                         : `Order in Progress (#${activeOrderId.slice(0, 8)})`}
                     </p>
                     {activeOrderStatus && (
@@ -571,7 +581,12 @@ export default function CustomerMenu({
                   <p className="mt-0.5 text-xs text-emerald-800">
                     {activeOrderStatus === "served"
                       ? "Your order has been served, enjoy your meal, if you need to order more, please do it from below."
-                      : "Your food is being processed in the kitchen."}
+                      : activeOrderStatus === "pending_approval" ? "Complete payment or wait for staff to confirm your cash payment."
+                      : activeOrderStatus === "cancelled" ? "This order was cancelled. Please contact staff for help."
+                      : activeOrderStatus === "ready" ? "Your order is ready to serve."
+                      : activeOrderStatus === "preparing" ? "The kitchen is preparing your food."
+                      : activeOrderStatus === "received" ? "The kitchen has received your order."
+                      : "Open your order for the latest update."}
                   </p>
                 </div>
               </div>
@@ -817,7 +832,9 @@ only after completing the payment step.
             </h2>
 
             <p className="mt-3 text-gray-600">
-              Your order has been sent to the kitchen.
+              {orderResult.status === "pending_approval"
+                ? "Complete payment or wait for cash approval before the kitchen receives your order."
+                : "Open your order for the latest update."}
             </p>
 
             <div className="mt-6 rounded-lg bg-gray-50 p-4 text-left">
