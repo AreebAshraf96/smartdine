@@ -7,7 +7,7 @@ QR-based restaurant ordering with customer checkout, an owner dashboard, and man
 ## Choose a branch
 
 - [agent](https://github.com/AreebAshraf96/smartdine/tree/agent) includes the QR website and shared staff dashboard on port 3000, plus the chatbot and WhatsApp webhook on port 3001.
-- [qr](https://github.com/AreebAshraf96/smartdine/tree/qr) runs the QR website and staff dashboard on port 3000. Choose this for a website-only checkout. Linked chat workflows require the agent database setup.
+- [main](https://github.com/AreebAshraf96/smartdine/tree/main) runs the QR website and staff dashboard on port 3000. Choose this for a website-only checkout. Linked chat workflows require the agent database setup.
 
 ## Project status
 
@@ -25,7 +25,7 @@ QR-based restaurant ordering with customer checkout, an owner dashboard, and man
 ### First-time setup
 
 ```powershell
-git clone --branch qr https://github.com/AreebAshraf96/smartdine.git
+git clone --branch main https://github.com/AreebAshraf96/smartdine.git
 cd smartdine
 npm ci
 ```
@@ -61,8 +61,8 @@ Open **http://localhost:3000**. Stop with **Ctrl+C**. If Next.js switches to por
 ```powershell
 git status
 git fetch origin
-git switch qr
-git pull --ff-only origin qr
+git switch main
+git pull --ff-only origin main
 npm ci
 npm run dev
 ```
