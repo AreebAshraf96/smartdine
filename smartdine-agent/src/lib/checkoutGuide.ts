@@ -1,4 +1,5 @@
 import "server-only";
+import { activeTurn } from "./turn";
 
 import { randomUUID } from "node:crypto";
 import { classifyMessage } from "./aiUsage";
@@ -7,12 +8,16 @@ import { db } from "./db";
 import type { GuidedReply } from "./guidedMenu";
 import { menuOptions, resolveOptions } from "./menuOptions";
 import { placeOrder } from "./orders";
-import { orderConfirmationMessage, runTool, type ToolContext } from "./tools";
+import { appendDraftLine, availableMenu, orderConfirmationMessage, runTool, type ToolContext } from "./tools";
+import { type MenuLine, describeDishes, factsIntent, menuIntent, matchMenuRequest, menuSuggestions } from "./quickMenu";
 import type { ChatChoice, Draft, DraftLine, Fulfillment, PaymentMethod } from "@/types";
+
+import { looksLikeAddress } from "./address";
 
 type Preferences = { mode?: Fulfillment; address?: string };
 export type CheckoutState = Preferences & (
   | { step: "menu" | "cart" | "remove" | "mode" | "address" | "payment" | "cancel"; page?: number }
+  | { step: "confirmAddress"; mode: "delivery"; address: string }
   | { step: "quantity"; itemId: string }
   | { step: "options"; itemId: string; quantity: number; labels: string[]; page?: number }
   | { step: "review"; mode: Fulfillment; address: string; payment: PaymentMethod; confirmation: string; items: DraftLine[]; total: number }
@@ -67,11 +72,9 @@ export async function checkoutGuide(ctx: ToolContext, current: CheckoutState | n
 
   const { restaurant, conversationId } = ctx;
   const money = (value: number) => `${restaurant.currency} ${roundMoney(value)}`;
-  const preferences: Preferences = { mode: current?.mode, address: current?.address };
+  const preferences: Preferences = { mode: current?.mode, address: current?.step === "confirmAddress" ? undefined : current?.address };
   async function save(state: CheckoutState | null, reply: string, choices: ChatChoice[]): Promise<GuideReply> {
-    const { error } = await db().from("agent_conversations").update({ guided_checkout: state })
-      .eq("id", conversationId).eq("restaurant_id", restaurant.id);
-    if (error) throw error;
+    activeTurn().guide = state;
     return { reply, choices, customerText };
   }
   function explainDraft(draft: Draft) {
@@ -91,6 +94,48 @@ export async function checkoutGuide(ctx: ToolContext, current: CheckoutState | n
       `${note ? `${note}\n\n` : ""}${restaurant.name} menu\n\n${body}\n\nChoose a dish or type its name.`,
       [...items.map(item => pick(`item:${item.id}`, item.name)), ...navigation("menu", page, (data?.length ?? 0) > PAGE_SIZE), cart, home]);
   }
+  function recommendations(picks: ReturnType<typeof describeDishes>) {
+    if (!picks) return null;
+    return save({ ...preferences, step: "menu" }, picks.reply, [
+      ...picks.items.map(item => pick("item:" + item.id, item.name)), menu, cart, help,
+    ]);
+  }
+  function quote(lines: MenuLine[], romanUrdu: boolean): GuideReply {
+    const missing = lines.find(line => line.unavailableOption);
+    const amounts = lines.map(({ item, quantity, option }) =>
+      roundMoney((item.price + (option?.price ?? 0)) * quantity));
+    const details = lines.map(({ item, quantity, option }, i) =>
+      `${quantity} × ${item.name}${option ? " (" + option.label + ")" : ""} · ${money(amounts[i])}`);
+    if (lines.length > 1) details.push("Subtotal · " + money(roundMoney(amounts.reduce((sum, amount) => sum + amount, 0))));
+    if (missing) {
+      details.push(romanUrdu
+        ? `"${missing.unavailableOption}" ka option ${missing.item.name} ke liye listed nahi hai. Yeh base price hai. Team se confirm karna chahenge?`
+        : `"${missing.unavailableOption}" isn't listed for ${missing.item.name}. That's the base price. Would you like to ask the team?`);
+    } else {
+      details.push(romanUrdu ? "Cart mein kuch add karna hai?" : "Would you like to add anything to your cart?");
+    }
+    return { reply: details.join("\n"), choices: [menu, cart, missing ? help : home] };
+  }
+  async function typedMenu(intent: NonNullable<ReturnType<typeof menuIntent>>) {
+    const [{ items }, cartBefore] = await Promise.all([
+      ctx.menu ?? availableMenu(restaurant.id),
+      intent.action === "add" ? getDraft(conversationId) : undefined,
+    ]);
+    if (intent.action === "suggest") {
+      const picks = menuSuggestions(intent, items, money);
+      return recommendations(picks);
+    }
+    const lines = matchMenuRequest(intent, items);
+    if (!lines) return null;
+    const { romanUrdu } = intent;
+    if (intent.action === "quote" || lines.some(line => line.unavailableOption)) return quote(lines, romanUrdu);
+
+    const { item, quantity, option } = lines[0];
+    if (!cartBefore) return null;
+    const result = await appendDraftLine(conversationId, cartBefore, item, quantity, option ? [option.label] : [], item.options);
+    const note = "error" in result ? result.error : romanUrdu ? "Cart mein add kar diya." : "Added to your cart.";
+    return showCart(note);
+  }
   async function showCart(note?: string) {
     const draft = await getDraft(conversationId);
     const summary = draft.items.length ? `${explainDraft(draft)}\n\nSubtotal ${money(cartSubtotal(draft.items))}` : "Your cart is empty.";
@@ -103,11 +148,16 @@ export async function checkoutGuide(ctx: ToolContext, current: CheckoutState | n
     return save({ ...preferences, step: "quantity", itemId: item.id }, `How many portions of ${item.name}? Choose below or type a quantity from 1 to 10.`,
       [1, 2, 3, 4, 5].map(number => pick(`qty:${number}`, String(number))));
   }
-  async function showOptions(itemId: string, quantity: number, labels: string[], page = 0, note?: string) {
-    const item = await lookupMenuItem(restaurant.id, itemId);
+  async function showOptions(
+    itemId: string, quantity: number, labels: string[], page = 0, note?: string,
+    existingOptions?: Awaited<ReturnType<typeof menuOptions>>,
+  ) {
+    const [item, offered] = await Promise.all([
+      lookupMenuItem(restaurant.id, itemId),
+      existingOptions ?? menuOptions([itemId]),
+    ]);
     if (!item?.is_available) return showMenu(0, "That dish is unavailable right now.");
-    const offered = await menuOptions([itemId]);
-    const selected = labels.length ? await resolveOptions(itemId, labels) : [];
+    const selected = labels.length ? await resolveOptions(itemId, labels, offered) : [];
     const total = (item.price + (selected ?? []).reduce((sum, option) => sum + option.price, 0)) * quantity;
     const start = page * PAGE_SIZE;
     const options = offered.slice(start, start + PAGE_SIZE);
@@ -158,16 +208,42 @@ export async function checkoutGuide(ctx: ToolContext, current: CheckoutState | n
       `Delivery fee: ${money(fee)} · Total: ${money(total)}`,
     ].filter(Boolean).join("\n\n"), [
       pick(`confirm:${confirmation}`, "Place order"), cart, pick("mode", "Change order type"),
-      pick("payment", "Change payment"), cancel,
+      pick("payment", "Change payment"), ...(state.mode === "delivery" ? [pick("editAddress", "Edit address")] : []), cancel,
     ]);
   }
 
   if (!command && current?.step === "address" && current.mode === "delivery") {
     if (classifyMessage(text) || /^(options|cancel|location|hours|offers|talk to the team)$/.test(normalized)) return null;
-    if (text.trim().length < 12 || text.trim().length > 300 || !/\p{L}/u.test(text)) {
+    if (/\b(?:fee|charges?|cost|kitn[aiye])\b|چارج|کتن/iu.test(text)) {
+      return save(current, "Delivery costs " + money(restaurant.deliveryFee) + ". When you're ready, send the street, area and city.", [cart, pick("mode", "Change order type")]);
+    }
+    if (!looksLikeAddress(text)) {
       return save(current, "Please send the full street address, area, and city so we know where to deliver.", [cart, pick("mode", "Change order type")]);
     }
-    return choosePayment("delivery", text.trim());
+    return save({ step: "confirmAddress", mode: "delivery", address: text.trim() },
+      "Deliver to this address?\n" + text.trim(),
+      [pick("useAddress", "Use this address"), pick("editAddress", "Edit address"), cart]);
+  }
+  if (!command && current?.step === "confirmAddress") {
+    if (/^(yes|correct|confirm|haan|ji)$/.test(normalized)) return choosePayment("delivery", current.address);
+    return chooseAddress("delivery");
+  }
+  // Only act on complete requests in browsing states, never during review,
+  // address confirmation or payment. Keep the normal checkout and cart rules.
+  if (!command && (!current || current.step === "menu" || current.step === "cart")) {
+    const fact = factsIntent(text);
+    if (fact === "collection") {
+      const methods = restaurant.bankDetails ? "cash or bank transfer" : "cash";
+      const pickup = restaurant.chat.pickup ? "You can pay cash when you collect your order." : "Pickup is unavailable right now.";
+      const delivery = restaurant.chat.delivery ? " For delivery, you can pay by " + methods + "." : "";
+      return { reply: pickup + delivery, choices: [menu, home, help] };
+    }
+    if (fact) {
+      const { items } = ctx.menu ?? await availableMenu(restaurant.id);
+      return recommendations(describeDishes(text, items, money));
+    }
+    const intent = menuIntent(text);
+    if (intent) return typedMenu(intent);
   }
   if (!command && current?.step === "menu" && normalized.length <= 100) {
     const item = await lookupMenuItem(restaurant.id, text);
@@ -201,10 +277,10 @@ export async function checkoutGuide(ctx: ToolContext, current: CheckoutState | n
       if (current?.step === "options") {
         const offered = await menuOptions([current.itemId]);
         const chosen = offered.find(option => option.id === value);
-        if (!chosen) return showOptions(current.itemId, current.quantity, current.labels, current.page, "That option is unavailable.");
+        if (!chosen) return showOptions(current.itemId, current.quantity, current.labels, current.page, "That option is unavailable.", offered);
         const labels = current.labels.includes(chosen.label) ? current.labels.filter(label => label !== chosen.label) : [...current.labels, chosen.label];
-        if (!await resolveOptions(current.itemId, labels)) return showOptions(current.itemId, current.quantity, current.labels, current.page, "These options can't be combined.");
-        return showOptions(current.itemId, current.quantity, labels, current.page);
+        if (!await resolveOptions(current.itemId, labels, offered)) return showOptions(current.itemId, current.quantity, current.labels, current.page, "These options can't be combined.", offered);
+        return showOptions(current.itemId, current.quantity, labels, current.page, undefined, offered);
       }
       break;
     case "add":
@@ -241,6 +317,12 @@ export async function checkoutGuide(ctx: ToolContext, current: CheckoutState | n
     case "mode":
       if ((value === "delivery" || value === "pickup") && available(value)) return chooseAddress(value);
       return chooseMode();
+    case "useAddress":
+      if (current?.step === "confirmAddress") return choosePayment("delivery", current.address);
+      break;
+    case "editAddress":
+      if (current?.mode === "delivery") return chooseAddress("delivery");
+      break;
     case "payment":
       if (current?.mode && current.address) return choosePayment(current.mode, current.address);
       break;

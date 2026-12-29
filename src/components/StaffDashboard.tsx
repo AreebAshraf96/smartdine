@@ -365,9 +365,9 @@ export default function StaffDashboard({
     );
   }
 
-  async function changeWhatsAppOrder(order: Order, action: "approve" | "reject" | "dispatch" | "deliver" | "receipt") {
+  async function changeWhatsAppOrder(order: Order, action: "approve" | "reject" | "dispatch" | "deliver" | "receipt" | "cancel") {
     if (!session || !order.whatsapp) return;
-    const question = action === "approve" ? "Confirm you checked the transfer in your bank account."
+    const question = action === "cancel" ? "Cancel this unpaid order?" : action === "approve" ? "Confirm you checked the transfer in your bank account."
       : action === "reject" ? "Reject this payment screenshot and ask for a new one?"
       : action === "deliver" && order.whatsapp.paymentMethod === "cod" ? "Confirm the handover and that you collected the cash."
       : action === "dispatch" ? "Mark this order as dispatched?"
@@ -380,8 +380,8 @@ export default function StaffDashboard({
     setError("");
     setWhatsappNotice("");
     try {
-      const result = await api("/api/staff/orders/whatsapp", session.access_token, {
-        method: "POST", body: JSON.stringify({ id: order.id, action, paymentConfirmed: action === "deliver" }),
+      const result = await api(action === "cancel" ? "/api/staff/order-exceptions" : "/api/staff/orders/whatsapp", session.access_token, {
+        method: "POST", body: JSON.stringify(action === "cancel" ? { orderId: order.id, chat: true, action } : { id: order.id, action, paymentConfirmed: action === "deliver" }),
       });
       if (tabWindow && typeof result.url === "string") {
         tabWindow.location.href = result.url;
@@ -663,6 +663,8 @@ export default function StaffDashboard({
                   <div className="mt-4">
                     {order.whatsapp ? (
                       <div className="flex flex-wrap gap-2">
+                        {["received", "preparing"].includes(order.status) && ["cod_pending", "pending_transfer"].includes(order.whatsapp.paymentStatus) &&
+                          <button type="button" disabled={updating === order.id} className="rounded-lg border px-3 py-2" onClick={() => void changeWhatsAppOrder(order, "cancel")}>Cancel unpaid order</button>}
                         {order.whatsapp.receiptAvailable && <button type="button" disabled={updating === order.id} className="rounded-lg border px-3 py-2" onClick={() => void changeWhatsAppOrder(order, "receipt")}>View screenshot</button>}
                         {order.whatsapp.paymentStatus === "verification_pending" && <>
                           <button type="button" disabled={updating === order.id} className="rounded-lg border px-3 py-2" onClick={() => void changeWhatsAppOrder(order, "approve")}>Approve payment</button>

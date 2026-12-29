@@ -15,12 +15,13 @@ export async function GET(request: Request) {
     const auth = await authenticateStaff(request);
     if (!auth.ok) return reply({ error: auth.error }, auth.status);
     const { data, error } = await getSupabaseAdmin().from(transfers)
-      .select("id,order_number,customer_name,total_amount,receipt_storage_path,updated_at,currency,channel")
+      .select("id,order_number,customer_name,total_amount,receipt_storage_path,updated_at,currency,channel,items,delivery_address,delivery_fee,subtotal,fulfillment")
       .in("restaurant_id", auth.memberships.map(membership => membership.restaurant_id))
       .order("updated_at").order("id").limit(100);
     if (error && ["PGRST205", "42P01"].includes(error.code)) {
       return reply({ error: "Apply SQL 013 to enable bank transfer verification here." }, 503);
     }
+    if (error?.code === "42703") return reply({ error: "Apply agent SQL 019 for itemized transfers." }, 503);
     if (error) throw error;
     return reply({ transfers: (data ?? []).map(({ receipt_storage_path, ...order }) => ({
       ...order, hasScreenshot: Boolean(receipt_storage_path),

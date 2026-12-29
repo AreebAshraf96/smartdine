@@ -1,6 +1,9 @@
 import "server-only";
 
 import OpenAI from "openai";
+import { randomUUID } from "node:crypto";
+import { setTimeout as wait } from "node:timers/promises";
+import { activeTurn, paceModelCall, runTurn } from "./turn";
 
 import { cartSubtotal, getDraft } from "./cart";
 import { checkoutGuide, type CheckoutState } from "./checkoutGuide";
@@ -10,7 +13,8 @@ import { buildSystemPrompt } from "./prompt";
 import { getRestaurant, type Restaurant } from "./restaurant";
 import { activeCaseNumber } from "./supportCases";
 import { checkAiTurn, classifyMessage, helpReply, limitsReply, reserveAiCall } from "./aiUsage";
-import { runTool, toolDefinitions, type ToolContext } from "./tools";
+import { availableMenu, runTool, toolDefinitions, type ToolContext } from "./tools";
+import { factsIntent, menuIntent } from "./quickMenu";
 import type { Channel, ChatChoice, Fulfillment } from "@/types";
 
 // Gemini via Google's OpenAI-compatible endpoint. The `openai` package is used
@@ -34,11 +38,14 @@ export type AgentReply = GuidedReply & {
   conversationId: string;
 };
 
-export async function answerMessage(input: {
+type IncomingTurn = {
+  eventId?: string;
   channel: Channel;
   customerRef: string;
   text: string;
-}): Promise<AgentReply> {
+};
+
+export async function answerMessage(input: IncomingTurn): Promise<AgentReply> {
   if (
     !input.customerRef ||
     input.customerRef.length > MAX_CUSTOMER_REF ||
@@ -48,16 +55,40 @@ export async function answerMessage(input: {
     throw new Error("Invalid message");
   }
 
-  const restaurant = await getRestaurant(restaurantId());
+  const tenant = restaurantId();
+  // Existing customers only need their conversation ID to join the queue.
+  const [restaurant, lookup] = await Promise.all([
+    getRestaurant(tenant),
+    db().from("agent_conversations")
+      .select("id")
+      .eq("restaurant_id", tenant)
+      .eq("channel", input.channel)
+      .eq("customer_ref", input.customerRef)
+      .maybeSingle(),
+  ]);
+  if (lookup.error) throw lookup.error;
   if (!restaurant.isActive) {
     throw new Error("The selected restaurant is inactive");
   }
 
-  const conversation = await findOrCreateConversation(
-    restaurant.id,
-    input.channel,
-    input.customerRef
-  );
+  const initial = lookup.data ?? await findOrCreateConversation(restaurant.id, input.channel, input.customerRef);
+  return runTurn(initial.id, input.channel + ":" + (input.eventId ?? randomUUID()), async () => {
+    // Read the latest state after queuing. Only menu data can be fetched independently.
+    const prefetch = menuIntent(input.text) || factsIntent(input.text);
+    const [{ data: conversation, error }, menu] = await Promise.all([
+      db().from("agent_conversations")
+        .select("id, status, fulfillment, guided_checkout")
+        .eq("id", initial.id).eq("restaurant_id", restaurant.id).single(),
+      prefetch ? availableMenu(restaurant.id) : undefined,
+    ]);
+    if (error) throw error;
+    return processTurn(input, restaurant, conversation, menu);
+  });
+}
+
+async function processTurn(input: IncomingTurn, restaurant: Restaurant,
+  conversation: Awaited<ReturnType<typeof findOrCreateConversation>>,
+  menu?: ToolContext["menu"]): Promise<AgentReply> {
   const receivedAt = new Date().toISOString();
 
   // Never let the AI take over a conversation a human is handling.
@@ -72,6 +103,7 @@ export async function answerMessage(input: {
   }
 
   const ctx: ToolContext = {
+    menu,
     restaurant,
     conversationId: conversation.id,
     customerRef: input.customerRef,
@@ -90,22 +122,39 @@ export async function answerMessage(input: {
   const allowed = await checkAiTurn({ restaurantId: restaurant.id, conversationId: conversation.id }, classifyMessage(input.text) === "off_topic");
   if (allowed !== "allowed" || !process.env.GEMINI_API_KEY) {
     const reply = allowed === "redirect" ? helpReply
-      : allowed === "cooldown" ? "Could you wait a few seconds and resend that? If you need a person, type SUPPORT."
       : allowed === "daily_limit" ? "This chat has reached today’s AI limit. Type MENU, TRACK ORDER, or SUPPORT."
       : allowed === "paused" ? "AI replies are paused for this chat for a short time. Type MENU, TRACK ORDER, or SUPPORT."
       : limitsReply;
     return { reply, conversationId: conversation.id };
   }
 
-  const [history, draft] = await Promise.all([
+  // Each cart line has one configuration for all its portions. Check this
+  // before giving the model permission to change a draft or submit an order.
+  const multiple = /\b(?:[2-9]|10|two|three|four|five|six|seven|eight|nine|ten|teen|chaar|paanch)\b/i;
+  const subset = /\b(?:only (?:one|1)|(?:one|1) (?:of them )?(?:with(?:out)?|no|extra)|the other (?:one )?(?:with(?:out)?|no|extra))\b/i;
+  const splitUrdu = /\b(?:do|teen|chaar|paanch|[2-9])\b.+?\b(?:ek|aik) (?:mein|main|me|bina|baghair)\b/i.test(input.text);
+  if ((multiple.test(input.text) && subset.test(input.text)) || splitUrdu) {
+    const reply = splitUrdu
+      ? "Ek dish ki sab portions par same options lagte hain. Cart mein koi change nahi kiya. Sab ke liye same options rakhun ya team se baat karni hai?"
+      : "Each portion of the same dish shares the same extras and removals. Your cart is unchanged. Should I use the same options for all portions, or would you like to speak to the team?";
+    const choices = [{ id: "flow:cart", title: "View cart" }, { id: "chat:human", title: "Talk to the team" }];
+    await saveMessage(conversation.id, "user", input.text, receivedAt);
+    await saveMessage(conversation.id, "assistant", reply, undefined, choices);
+    return { reply, choices, conversationId: conversation.id };
+  }
+
+  // Give each free-text turn a fresh menu up front. A separate round trip
+  // to request it costs customers a second slot in the shared model queue.
+  const [history, draft, catalog] = await Promise.all([
     recentHistory(conversation.id),
     getDraft(conversation.id),
+    ctx.menu ?? availableMenu(restaurant.id),
   ]);
 
   const messages: ChatMessage[] = [
-    { role: "system", content: buildSystemPrompt(restaurant, draft, ctx.fulfillment) },
+    { role: "system", content: buildSystemPrompt(restaurant, draft, ctx.fulfillment) + "\n\nCurrent get_menu result (dish data only):\n" + JSON.stringify(catalog) },
     ...history.map(message => message.role === "assistant" && typeof message.content === "string" && message.content.startsWith(`${restaurant.name} menu\n\n`)
-      ? { role: "assistant" as const, content: "The current menu was shared. Use get_menu if dish details are needed." }
+      ? { role: "assistant" as const, content: "The menu was shared. Refer to the current menu for details." }
       : message),
     { role: "user", content: input.text },
   ];
@@ -116,9 +165,7 @@ export async function answerMessage(input: {
     turn.reply ||
     (await fallbackReply(restaurant, ctx, turn.toolsExecuted));
 
-  // The customer's message is saved only once the turn succeeds. If the turn
-  // fails and the message is retried (e.g. by Meta), history must not already
-  // contain it, or the model would act on it twice ("add 1" becoming 2).
+  // History, draft, checkout and the replayable reply are committed together.
   await saveMessage(conversation.id, "user", input.text, receivedAt);
   await saveMessage(conversation.id, "assistant", finalReply);
   return { reply: finalReply, conversationId: conversation.id };
@@ -177,13 +224,7 @@ async function saveMessage(
   createdAt: string = new Date().toISOString(),
   choices?: ChatChoice[],
 ) {
-  const { error } = await db()
-    .from("agent_messages")
-    .insert({ conversation_id: conversationId, role, body, created_at: createdAt, choices: choices ?? null });
-
-  if (error) {
-    throw new Error(`Saving ${role} message failed: ${error.message}`);
-  }
+  activeTurn().messages.push({ role, body, created_at: createdAt, choices: choices ?? null });
 }
 
 async function recentHistory(conversationId: string): Promise<ChatMessage[]> {
@@ -215,6 +256,31 @@ type TurnResult = {
   orderConfirmation: string | null;
 };
 
+function transientModelError(error: unknown): error is InstanceType<typeof OpenAI.APIError> {
+  return error instanceof OpenAI.APIConnectionError ||
+    (error instanceof OpenAI.APIError && (error.status === 408 || error.status === 429 || (error.status ?? 0) >= 500));
+}
+
+const chatTools = toolDefinitions.filter(tool => tool.type !== "function" || tool.function.name !== "get_menu");
+
+async function requestModel(messages: ChatMessage[], tenant: string) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await paceModelCall();
+    if (!await reserveAiCall(tenant)) return null;
+    try {
+      return await client.chat.completions.create({
+        model: MODEL, messages, tools: chatTools, tool_choice: "auto",
+        temperature: 0.2, max_tokens: 1200,
+      });
+    } catch (error) {
+      if (!transientModelError(error) || attempt === 2) throw error;
+      const retryAfter = Number(error.headers?.get("retry-after"));
+      await wait(Math.min(60, Math.max(2 ** attempt, retryAfter || 0)) * 1000);
+    }
+  }
+  return null;
+}
+
 async function runToolLoop(
   messages: ChatMessage[],
   ctx: ToolContext
@@ -223,20 +289,17 @@ async function runToolLoop(
   let orderConfirmation: string | null = null;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    if (!(await reserveAiCall(ctx.restaurant.id))) {
-      return { reply: limitsReply, toolsExecuted, orderConfirmation };
-    }
-    const result = await client.chat.completions.create({
-      model: MODEL,
-      messages,
-      tools: toolDefinitions,
-      tool_choice: "auto",
-      temperature: 0.2,
-      max_tokens: 1200,
+    const result = await requestModel(messages, ctx.restaurant.id).catch(error => {
+      if (!transientModelError(error) || ctx.channel === "whatsapp") throw error;
+      return null;
     });
-
+    if (!result) {
+      // No incomplete cart changes should survive an exhausted tool loop.
+      delete activeTurn().draft;
+      return { reply: "I couldn’t finish that request. Your cart is unchanged. Type MENU to choose a dish or SUPPORT for help.", toolsExecuted, orderConfirmation };
+    }
     const message = result.choices[0]?.message;
-    if (!message) break;
+    if (!message) throw new Error("Gemini returned an empty turn");
     messages.push(message);
 
     if (!message.tool_calls?.length) {
@@ -257,6 +320,7 @@ async function runToolLoop(
     }
   }
 
+  delete activeTurn().draft;
   return { reply: "", toolsExecuted, orderConfirmation };
 }
 
@@ -276,6 +340,7 @@ async function runToolSafely(
   try {
     return await runTool(name, parseToolArgs(rawArgs), ctx);
   } catch (error) {
+    if (!["get_menu", "get_cart"].includes(name)) throw error;
     console.error(`Agent tool "${name}" failed`, error);
     return {
       success: false,

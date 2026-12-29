@@ -7,6 +7,7 @@ import { DELIVERED_ORDER_MESSAGE, DISPATCHED_ORDER_MESSAGE, VERIFIED_ORDER_MESSA
 const headers = { "Cache-Control": "private, no-store" };
 const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 const messages = {
+  cancel: "Your unpaid order was cancelled.",
   approve: VERIFIED_ORDER_MESSAGE,
   reject: "The restaurant could not verify your payment. Please send a new screenshot.",
   dispatch: DISPATCHED_ORDER_MESSAGE,
@@ -79,7 +80,7 @@ export async function GET(request: Request) {
       if (signed.error) throw signed.error;
       return reply({ url: signed.data.signedUrl });
     }
-    const columns = "id,order_number,customer_name,delivery_address,items,total_amount,payment_method,payment_status,order_status,receipt_storage_path,fulfillment,agent_conversations!inner(channel)";
+    const columns = "id,order_number,customer_name,delivery_address,items,subtotal,delivery_fee,total_amount,payment_method,payment_status,order_status,receipt_storage_path,fulfillment,agent_conversations!inner(channel)";
     const orders = database.from("agent_orders");
     const [pending, recent, restaurant] = await Promise.all([
       orders.select(columns).eq("restaurant_id", tenant).neq("agent_conversations.channel", "whatsapp").eq("payment_status", "verification_pending")

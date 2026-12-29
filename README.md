@@ -4,6 +4,11 @@ QR-based restaurant ordering with customer checkout, an owner dashboard, and man
 
 > **Development note:** Card checkout supports Stripe test mode or local simulation. Use a development Supabase project for either mode.
 
+## Choose a branch
+
+- [agent](https://github.com/AreebAshraf96/smartdine/tree/agent) includes the QR website and shared staff dashboard on port 3000, plus the chatbot and WhatsApp webhook on port 3001.
+- [qr](https://github.com/AreebAshraf96/smartdine/tree/qr) runs the QR website and staff dashboard on port 3000. Choose this for a website-only checkout. Linked chat workflows require the agent database setup.
+
 ## Project status
 
 **Full status, remaining work and next steps: see [STATUS.md](STATUS.md).**
@@ -20,7 +25,7 @@ QR-based restaurant ordering with customer checkout, an owner dashboard, and man
 ### First-time setup
 
 ```powershell
-git clone https://github.com/AreebAshraf96/smartdine.git
+git clone --branch agent https://github.com/AreebAshraf96/smartdine.git
 cd smartdine
 npm ci
 ```
@@ -55,8 +60,9 @@ Open **http://localhost:3000**. Stop with **Ctrl+C**. If Next.js switches to por
 
 ```powershell
 git status
-git switch main
-git pull --ff-only origin main
+git fetch origin
+git switch agent
+git pull --ff-only origin agent
 npm ci
 npm run dev
 ```
@@ -83,7 +89,7 @@ The five QR UUIDs are **demo data**. They work only if the corresponding `restau
 
 ## Run the AI branch
 
-Use `feature/standalone-ai-agent` for the integrated website and chatbot. Start the website from the repository root on port 3000, then run `npm ci` and `npm run dev` in `smartdine-agent/` in a second terminal. The agent has its own `.env.local`. Both apps use the same Supabase project, with an explicit link from the agent restaurant to the staff restaurant. See the [agent setup](smartdine-agent/README.md) and the [database checklist](smartdine-agent/STATUS.md#database-migrations-sql-run-in-supabase-sql-editor-in-order).
+Use `agent` for the integrated website and chatbot. Start the website from the repository root on port 3000, then run `npm ci` and `npm run dev` in `smartdine-agent/` in a second terminal. The agent has its own `.env.local`. Both apps use the same Supabase project, with an explicit link from the agent restaurant to the staff restaurant. See the [agent setup](smartdine-agent/README.md) and the [database checklist](smartdine-agent/STATUS.md#database-migrations-sql-run-in-supabase-sql-editor-in-order).
 
 ### Where the workflows open
 
@@ -99,6 +105,20 @@ Use `feature/standalone-ai-agent` for the integrated website and chatbot. Start 
 | [Owner analytics](http://localhost:3000/staff/owner) | Shows sales, payment totals, dishes, trends and CSV exports. | Browser and card test transactions are under **Test orders**. The report totals are in PKR. |
 | [Agent demo manager](http://localhost:3001/manager) | Reviews simulated agent orders in the standalone app. | Use the main staff dashboard for WhatsApp orders. |
 | WhatsApp webhook at `/api/webhooks/whatsapp` on the agent host | Receives text, option selections and payment screenshots when connected to Meta. | Needs a public HTTPS deployment and Meta credentials. Live WhatsApp testing is pending. |
+
+## Payment and order reliability
+
+After SQL 017, run [018 reliable chat turns](smartdine-agent/sql/018_reliable_chat_turns.sql), [019 alerts and cancellations](smartdine-agent/sql/019_chat_alerts_and_cancellations.sql), and [QR extras and receipt details](supabase/migrations/202612110001_extra_prices_and_receipts.sql). Restart the two apps after these updates. The [agent setup](smartdine-agent/README.md#reliability-setup) covers Gemini pacing and WhatsApp retries.
+
+Open [the manager dashboard](http://localhost:3000/staff/manager) and choose **Manage Menu** to edit extra prices on each QR dish or under **Chat menu extras** for linked chat dishes. **Payments** shows the address, dishes, quantities, customizations and delivery fees. **Refunds & cancellations** accepts a chat order number and offers cancellation for unpaid cash or outstanding transfers before dispatch. Verify or reject a submitted screenshot first.
+
+### Chat response times
+
+Simple menu requests, price questions and direct cart additions in English and Roman Urdu use the restaurant menu directly. Three simultaneous browser customers received replies in 1.48 to 1.72 seconds locally. Ambiguous requests can still wait for Gemini. See [agent test results](smartdine-agent/STATUS.md#response-time-check).
+
+### Local regression checks
+
+Install the root dependencies and run `npm install --prefix checks` followed by `npm test --prefix checks` from the project root. These tests use isolated PostgreSQL databases and mock the network for chat retries and menu permissions. They need no live orders, Supabase keys or WhatsApp account.
 
 ## Menu customisation
 

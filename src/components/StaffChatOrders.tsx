@@ -58,9 +58,10 @@ export default function StaffChatOrders({ token, includeActiveWhatsApp = true }:
     };
   }, [view, token, busy, includeActiveWhatsApp]);
 
-  async function update(order: ChatOrder, action: "dispatch" | "deliver") {
+  async function update(order: ChatOrder, action: "dispatch" | "deliver" | "cancel") {
     if (busy) return;
     const pickup = order.fulfillment === "pickup";
+    if (action === "cancel" && !window.confirm(`Cancel unpaid Order #${order.order_number}?`)) return;
     if (action === "deliver" && !window.confirm(
       `Confirm Order #${order.order_number} was ${pickup ? "collected" : "delivered"}${order.payment_status === "cod_pending" ? " and you collected the cash" : ""}.`
     )) return;
@@ -68,13 +69,19 @@ export default function StaffChatOrders({ token, includeActiveWhatsApp = true }:
     setActionError("");
     setNotice("");
     try {
-      const response = await fetch(endpoint, {
+      const response = await fetch(action === "cancel" ? "/api/staff/order-exceptions" : endpoint, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ id: order.id, action, handoverConfirmed: action === "deliver" }),
+        body: JSON.stringify(action === "cancel" ? { chat: true, orderId: order.id, action }
+          : { id: order.id, action, handoverConfirmed: action === "deliver" }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Unable to update the order.");
+      if (action === "cancel") {
+        setOrders(previous => previous?.filter(item => item.id !== order.id) ?? []);
+        setNotice("Order cancelled.");
+        return;
+      }
       setOrders(previous => {
         if (action === "deliver" && view === "active") return previous?.filter(item => item.id !== order.id) ?? [];
         const orderStatus = action === "dispatch" ? "dispatched" : "delivered";
@@ -127,6 +134,9 @@ export default function StaffChatOrders({ token, includeActiveWhatsApp = true }:
             {" · "}{order.payment_status === "cod_pending" ? "Cash due on handover" : "Paid"}
           </p>
           {view === "history" && <p className="text-xs text-gray-600">{new Date(order.updated_at).toLocaleString()}</p>}
+          {order.payment_status === "cod_pending" && ["received", "preparing"].includes(order.order_status) && (
+            <button type="button" disabled={busy} className={button} onClick={() => void update(order, "cancel")}>Cancel unpaid order</button>
+          )}
           {order.order_status !== "delivered" && <button type="button" disabled={busy} className={`${button} bg-black text-white`} onClick={() => void update(order, nextAction)}>
               {nextAction === "dispatch" ? pickup ? "Mark ready to collect" : "Mark dispatched" : pickup ? "Mark collected" : "Mark delivered"}
             </button>}

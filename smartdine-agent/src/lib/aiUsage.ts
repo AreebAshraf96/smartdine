@@ -50,10 +50,15 @@ export async function answerShortcut(action: Exclude<Shortcut, "off_topic">, res
   }
   if (action === "track") {
     const { data, error } = await db().from("agent_orders")
-      .select("order_number,order_status,payment_status,fulfillment").eq("restaurant_id", restaurant.id)
+      .select("id,order_number,order_status,payment_status,fulfillment").eq("restaurant_id", restaurant.id)
       .eq("conversation_id", conversationId).order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (error) throw error;
     if (!data) return { reply: "I couldn’t find an order in this chat. Type OPTIONS to start one or SUPPORT if you need help." };
+    const refund = await db().from("order_refunds").select("provider").eq("payment_id", data.id)
+      .in("provider", ["chat_demo", "whatsapp"]).maybeSingle();
+    if (refund.error) throw refund.error;
+    if (refund.data) return { reply: `Order #${data.order_number}. A full ${refund.data.provider === "chat_demo" ? "simulated " : ""}refund has been recorded.` };
+    if (data.order_status === "cancelled") return { reply: `Order #${data.order_number} was cancelled. No payment is due.` };
     const status = data.fulfillment === "pickup" && data.order_status === "dispatched" ? "ready to collect"
       : data.fulfillment === "pickup" && data.order_status === "delivered" ? "collected"
       : data.order_status.replaceAll("_", " ");

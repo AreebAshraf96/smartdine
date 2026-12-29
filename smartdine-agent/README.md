@@ -2,7 +2,7 @@
 
 > **Current status, remaining work and next steps: see [STATUS.md](./STATUS.md).** Detailed setup is in [SmartDine_Agent_README.md](./SmartDine_Agent_README.md).
 
-This is a **separate Next.js application inside the existing SmartDine repository**. It has its own `src/`, `src/lib/`, `src/components/`, API routes, dependencies, env config and Supabase agent tables. It does **not** modify the main SmartDine ordering app.
+This is a **separate Next.js application inside the existing SmartDine repository**. It has its own `src/`, `src/lib/`, `src/components/`, API routes, dependencies, env config and Supabase agent tables. Its orders and support cases appear in the shared staff dashboard after restaurant linking. See the [website setup](../README.md).
 
 ## What works
 
@@ -37,14 +37,15 @@ smartdine/                       # existing QR ordering app (leave unchanged)
 ## Run locally (PowerShell)
 
 ```powershell
-cd C:\Users\hp\SmartDine\smartdine\smartdine-agent
+git switch agent
+cd smartdine-agent
 npm install
 Copy-Item .env.example .env.local
 ```
 
 Open `.env.local` and set `GEMINI_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `AGENT_RESTAURANT_ID`.
 
-Apply `sql/001_agent.sql` through [`sql/017_step_by_step_checkout.sql`](sql/017_step_by_step_checkout.sql) in numeric order in your development Supabase project, skipping migrations already applied. Install the main SmartDine schema and receipt migration before the shared agent reporting updates. Create an entry in `agent_restaurants`, copy its UUID into `AGENT_RESTAURANT_ID`, then create a few `agent_menu_items` under that UUID. Start:
+Apply `sql/001_agent.sql` through [SQL 019](sql/019_chat_alerts_and_cancellations.sql) in numeric order in your development Supabase project, skipping migrations already applied. Install the main SmartDine schema and receipt migration before the shared agent reporting updates. Create an entry in `agent_restaurants`, copy its UUID into `AGENT_RESTAURANT_ID`, then create a few `agent_menu_items` under that UUID. Start:
 
 ```powershell
 npm run typecheck
@@ -60,9 +61,22 @@ Open **http://localhost:3001**. The original SmartDine app remains on **http://l
 - [SmartDine staff Orders and Support cases](http://localhost:3000/staff/manager)
 - [Support-case setup and test](STATUS.md#support-cases)
 
+## Reliability setup
+
+After guided checkout 017, apply [018](sql/018_reliable_chat_turns.sql) and [019](sql/019_chat_alerts_and_cancellations.sql) in Supabase, then restart the agent. Apply the website receipt and extra-price update from the main README too. Use the same database for both apps.
+
+- Set `GEMINI_REQUESTS_PER_MINUTE` to the project quota. The default is 10 calls per minute. Tool follow-ups and 429 retries each reserve a slot. Button-based ordering stays available when the AI budget runs out.
+- Direct English and Roman Urdu cart additions, price quotes, budget browsing, and common menu questions use current restaurant data without waiting for a Gemini slot. They respect the active checkout step, available customizations, quantity limits and conversation queue. Ambiguous messages still use the conversational agent. No extra SQL or higher Gemini limit is needed for this optimization.
+- Keep an agent Node server running. Its worker checks for due manager cash alerts and customer cancellations and refunds every 15 seconds when WhatsApp credentials are configured. Failed sends back off up to one hour. Check `agent_notification_queue` for unsent jobs. Meta can accept a message before the worker saves its acknowledgement, so a later send can repeat the notification.
+- Browser **New chat** creates a new reference. An open support case stays with its original conversation. Customers confirm their proposed delivery address before selecting payment in guided checkout.
+
+## Response time
+
+Three simultaneous browser orders received replies in 1.48 to 1.72 seconds during local testing. [Test results and limits](STATUS.md#response-time-check) cover which messages take the faster path.
+
 ## AI usage controls
 
-Greetings, menu, order tracking and human-support shortcuts work without Gemini. AI replies have a per-chat cooldown, a daily limit and an off-topic pause. Each restaurant also has a configurable monthly Gemini call allowance. Apply [SQL 010](sql/010_ai_usage_limits.sql) after 009 to enable AI-assisted ordering on this version. See [status and defaults](STATUS.md#ai-usage-controls).
+Greetings, menu, order tracking and human-support shortcuts work without Gemini. AI requests queue per conversation and share a project-wide rate limit. Daily limits and the off-topic pause also apply. Each restaurant also has a configurable monthly Gemini call allowance. Apply [SQL 010](sql/010_ai_usage_limits.sql) after 009 to enable AI-assisted ordering on this version. See [status and defaults](STATUS.md#ai-usage-controls).
 
 ## WhatsApp setup
 

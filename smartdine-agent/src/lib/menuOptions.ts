@@ -9,13 +9,13 @@ export async function menuOptions(itemIds: string[]) {
   return (data ?? []).map(option => ({ ...option, price: Number(option.price) }));
 }
 
-export async function resolveOptions(itemId: string, requested: unknown) {
+export async function resolveOptions(itemId: string, requested: unknown, offeredOptions?: Awaited<ReturnType<typeof menuOptions>>) {
   if (!Array.isArray(requested) || requested.length > 8 ||
     requested.some(label => typeof label !== "string" || !label.trim())) return null;
-  const offered = await menuOptions([itemId]);
+  const offered = offeredOptions ?? await menuOptions([itemId]);
   const selected = [];
   for (const label of new Set<string>(requested.map(label => label.trim().toLowerCase()))) {
-    const match = offered.find(option => option.label.toLowerCase() === label);
+    const match = offered.find(option => option.menu_item_id === itemId && option.label.toLowerCase() === label);
     if (!match) return null;
     selected.push({ id: match.id, label: match.label, price: match.price });
   }

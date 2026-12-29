@@ -7,6 +7,11 @@ type Transfer = {
   id: string;
   order_number: number;
   customer_name: string | null;
+  items: { name: string; quantity: number; unit_price: number; options?: { label: string; price: number }[]; special_instructions?: string }[];
+  delivery_address: string;
+  delivery_fee: number;
+  fulfillment: string;
+  subtotal: number;
   total_amount: number;
   currency: string;
   channel: "web" | "whatsapp";
@@ -102,6 +107,20 @@ export default function StaffChatPayments() {
         <p className="font-semibold">{new Intl.NumberFormat(undefined, { style: "currency", currency: order.currency }).format(order.total_amount)}</p>
       </div>
       {order.customer_name && <p className="text-sm">{order.customer_name}</p>}
+      <p className="text-sm">{order.fulfillment === "pickup" ? "Collection" : "Delivery"} · {order.delivery_address}</p>
+      <ul className="rounded-lg bg-gray-50 p-3 text-sm">
+        {order.items.map((item, index) => <li key={index} className="py-1">
+          <div className="flex justify-between gap-3">
+            <span>{item.quantity} × {item.name}</span>
+            <span>{order.currency} {Number(item.unit_price * item.quantity).toLocaleString()}</span>
+          </div>
+          {item.options?.map(option => <p key={option.label} className="text-xs text-gray-600">
+            {option.label}{Number(option.price) > 0 && ` (+${order.currency} ${option.price} each)`}
+          </p>)}
+          {!item.options?.length && item.special_instructions && <p className="text-xs">{item.special_instructions}</p>}
+        </li>)}
+      </ul>
+      <p className="text-sm">Subtotal {order.currency} {Number(order.subtotal).toLocaleString()} · Delivery fee {order.currency} {Number(order.delivery_fee).toLocaleString()}</p>
       {order.channel === "web" && <p className="text-sm text-gray-600">Simulated submission. No screenshot was stored.</p>}
       <div className="flex flex-wrap gap-2">
         {order.hasScreenshot && (screenshot?.id === order.id

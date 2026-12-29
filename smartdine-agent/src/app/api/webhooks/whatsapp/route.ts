@@ -130,7 +130,7 @@ async function handleMessage(message: IncomingMessage, from: string): Promise<Gu
     : message.type === "interactive" ? message.interactive?.list_reply?.id ?? message.interactive?.button_reply?.id
     : null;
   if (typeof text === "string" && text.trim()) {
-    return answerMessage({ channel: "whatsapp", customerRef: from, text });
+    return answerMessage({ channel: "whatsapp", customerRef: from, text, eventId: message.id });
   }
   if (message.type === "image" && message.image?.id) return { reply: await handlePaymentReceipt(from, message.image.id) };
   return { reply: "Please type your message so I can help. If you are paying by bank transfer, send your payment screenshot as an image." };
@@ -148,6 +148,7 @@ async function handlePaymentReceipt(customerRef: string, mediaId: string) {
     .eq("customer_ref", customerRef)
     .eq("restaurant_id", restaurantId())
     .eq("agent_conversations.channel", "whatsapp")
+    .eq("order_status", "received")
     .in("payment_status", ["pending_transfer", "verification_pending"])
     .order("created_at", { ascending: false })
     .limit(1)
@@ -173,6 +174,7 @@ async function handlePaymentReceipt(customerRef: string, mediaId: string) {
     })
     .eq("id", order.id)
     .eq("restaurant_id", order.restaurant_id)
+    .eq("order_status", "received")
     .in("payment_status", ["pending_transfer", "verification_pending"])
     .select("id")
     .maybeSingle();

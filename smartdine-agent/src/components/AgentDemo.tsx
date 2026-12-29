@@ -21,6 +21,7 @@ type Message = {
 
 type OrderStatus = {
   order_number: number;
+  refunded_at?: string | null;
   payment_status: string;
   order_status: string;
   fulfillment: string;
@@ -46,19 +47,36 @@ export default function AgentDemo() {
 
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [newRef, setNewRef] = useState("");
   const [order, setOrder] = useState<OrderStatus | null>(null);
   const [supportCase, setSupportCase] = useState<SupportCase | null>(null);
   const [historyError, setHistoryError] = useState("");
 
   const [messages, setMessages] = useState<Message[]>([]);
 
+  function newChat() {
+    if (busy || !customerRef) return;
+    if (!window.confirm("Start a fresh conversation? Existing orders and support cases will stay with the previous chat.")) return;
+    const ref = `demo-${crypto.randomUUID()}`;
+    setHistoryError("");
+    failed.current = null;
+    setCustomerRef(null);
+    setNewRef(ref);
+    setSupportCase(null);
+    setOrder(null);
+    setMessages([]);
+    setInput("");
+
+  }
+
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const key = "smartdine-agent-web-demo";
-    let ref = `demo-${crypto.randomUUID()}`;
+    let ref = newRef || `demo-${crypto.randomUUID()}`;
     try {
-      ref = localStorage.getItem(key) || ref;
+      ref = newRef || localStorage.getItem(key) || ref;
       localStorage.setItem(key, ref);
     } catch {
       // Chat remains available when browser storage is disabled.
@@ -81,7 +99,7 @@ export default function AgentDemo() {
     }
     void resume();
     return () => controller.abort();
-  }, []);
+  }, [newRef]);
 
   useEffect(() => {
     if (!customerRef || busy) return;
@@ -112,76 +130,65 @@ export default function AgentDemo() {
       behavior: "smooth",
       block: "end",
     });
-  }, [messages, busy, order?.payment_status, order?.order_status, supportCase?.status]);
+  }, [messages, busy, order?.payment_status, order?.order_status, order?.refunded_at, supportCase?.status]);
+
+  const pending = useRef<{ text: string; eventId: string }[]>([]);
+  const sending = useRef(false);
+  const [queued, setQueued] = useState(0);
+  const failed = useRef<{ text: string; eventId: string } | null>(null);
 
   async function send(event?: FormEvent<HTMLFormElement>, choice?: ChatChoice) {
     event?.preventDefault();
 
     const text = choice?.id ?? input.trim();
 
-    if (!text || busy || !customerRef) return;
+    if (!text || !customerRef || uploading || (busy && choice)) return;
 
     if (!choice) setInput("");
-    setBusy(true);
-
+    const eventId = failed.current?.text === text ? failed.current.eventId : crypto.randomUUID();
+    failed.current = null;
+    pending.current.push({ text, eventId });
     setMessages((previous) => [
       ...previous,
       { role: "customer", text: choice?.title ?? text, createdAt: new Date().toISOString() },
     ]);
 
+    if (sending.current) { setQueued(pending.current.length); return; }
+    sending.current = true;
+    setBusy(true);
     try {
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          customerRef,
-          text,
-        }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          typeof data.error === "string"
-            ? data.error
-            : "Unable to send your message."
-        );
+      while (pending.current.length) {
+        const message = pending.current.shift()!;
+        setQueued(pending.current.length);
+        try {
+          const response = await fetch("/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ customerRef, ...message }),
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error ?? "Unable to send your message.");
+          setMessages(previous => [...previous, {
+            role: "agent", choices: data.choices, createdAt: new Date().toISOString(),
+            text: typeof data.reply === "string" ? data.reply : "I couldn't generate a response.",
+          }]);
+        } catch (error) {
+          failed.current = message;
+          setMessages(previous => [...previous, {
+            role: "agent", createdAt: new Date().toISOString(),
+            text: error instanceof Error ? error.message : "Something went wrong. Try again.",
+          }]);
+        }
       }
-
-      setMessages((previous) => [
-        ...previous,
-        {
-          role: "agent",
-          choices: data.choices,
-          createdAt: new Date().toISOString(),
-          text:
-            typeof data.reply === "string"
-              ? data.reply
-              : "I couldn't generate a response.",
-        },
-      ]);
-    } catch (error) {
-      setMessages((previous) => [
-        ...previous,
-        {
-          role: "agent",
-          createdAt: new Date().toISOString(),
-          text:
-            error instanceof Error
-              ? error.message
-              : "Something went wrong. Please try again.",
-        },
-      ]);
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
 
   async function sendReceipt() {
     if (busy || !customerRef) return;
+    setUploading(true);
     setBusy(true);
 
     setMessages((previous) => [
@@ -229,6 +236,7 @@ export default function AgentDemo() {
         },
       ]);
     } finally {
+      setUploading(false);
       setBusy(false);
     }
   }
@@ -242,7 +250,11 @@ export default function AgentDemo() {
       createdAt: order.updated_at,
     });
     const pickup = order.fulfillment === "pickup";
-    if (order.payment_status === "verified") addUpdate(VERIFIED_ORDER_MESSAGE);
+    if (order.order_status === "cancelled") addUpdate("Your order was cancelled.");
+    if (order.refunded_at) orderMessages.push({
+      role: "agent", text: `Order #${order.order_number}. Your simulated refund was recorded.`, createdAt: order.refunded_at,
+    });
+    if (order.payment_status === "verified" && order.order_status !== "cancelled") addUpdate(VERIFIED_ORDER_MESSAGE);
     if (order.order_status === "dispatched" || order.order_status === "delivered") addUpdate(pickup ? READY_FOR_PICKUP_MESSAGE : DISPATCHED_ORDER_MESSAGE);
     if (order.order_status === "delivered") addUpdate(pickup ? PICKED_UP_MESSAGE : DELIVERED_ORDER_MESSAGE);
   }
@@ -287,7 +299,13 @@ export default function AgentDemo() {
             </p>
           </div>
 
-          <ThemeToggle />
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button type="button" disabled={busy || !customerRef} onClick={newChat}
+              style={{ padding: "7px 12px", borderRadius: 8, border: "1px solid var(--border)", cursor: "pointer" }}>
+              New chat
+            </button>
+            <ThemeToggle />
+          </div>
         </div>
 
         <p
@@ -306,7 +324,7 @@ export default function AgentDemo() {
         {order && <p role="status" style={{ fontSize: 14 }}>
           <strong>Order #{order.order_number}</strong>
           {" · "}{order.order_status.replaceAll("_", " ")}
-          {" · "}{order.payment_status === "verified" ? "Payment verified" : order.payment_status.replaceAll("_", " ")}
+          {" · "}{order.refunded_at ? "Simulated refund recorded" : order.payment_status === "verified" ? "Payment verified" : order.payment_status.replaceAll("_", " ")}
         </p>}
       </header>
 
@@ -355,7 +373,7 @@ export default function AgentDemo() {
               <button
                 key={choice.id}
                 type="button"
-                disabled={!customerRef}
+                disabled={!customerRef || busy}
                 onClick={() => void send(undefined, choice)}
                 style={{ background: "var(--input-bg)", color: "inherit", border: "1px solid var(--input-border)", borderRadius: 8, padding: "8px 12px", cursor: "pointer" }}
               >
@@ -367,7 +385,7 @@ export default function AgentDemo() {
 
         {busy && (
           <p style={{ fontSize: 13, color: "var(--muted)" }}>
-            Assistant is replying...
+            {queued ? `${queued} more message${queued === 1 ? "" : "s"} waiting…` : "Assistant is replying..."}
           </p>
         )}
 
@@ -392,7 +410,7 @@ export default function AgentDemo() {
               : "Starting chat..."
           }
           maxLength={2500}
-          disabled={!customerRef || busy}
+          disabled={!customerRef || uploading}
           style={{
             flex: 1,
             padding: 13,
@@ -407,7 +425,7 @@ export default function AgentDemo() {
         <button
           type="submit"
           disabled={
-            busy || !customerRef || !input.trim()
+            uploading || !customerRef || !input.trim()
           }
           style={{
             padding: "0 22px",
@@ -418,12 +436,12 @@ export default function AgentDemo() {
             fontWeight: 600,
             cursor: "pointer",
             opacity:
-              busy || !customerRef || !input.trim()
+              uploading || !customerRef || !input.trim()
                 ? 0.5
                 : 1,
           }}
         >
-          {busy ? "Sending..." : "Send"}
+          {busy && !uploading ? "Queue message" : "Send"}
         </button>
       </form>
 

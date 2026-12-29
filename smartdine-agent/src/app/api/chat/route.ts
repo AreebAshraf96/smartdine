@@ -59,17 +59,21 @@ export async function POST(req: Request) {
       }
 
       const { data: order, error: orderError } = await database.from("agent_orders")
-        .select("order_number, payment_status, order_status, fulfillment, updated_at")
+        .select("id, order_number, payment_status, order_status, fulfillment, updated_at")
         .eq("conversation_id", conversation.id)
         .order("created_at", { ascending: false }).order("id", { ascending: false })
         .limit(1).maybeSingle();
       if (orderError) throw orderError;
+      const refund = order ? await database.from("order_refunds")
+        .select("refunded_at").eq("payment_id", order.id).eq("provider", "chat_demo").maybeSingle() : null;
+      if (refund?.error) throw refund.error;
       const support = await database.from("agent_support_cases").select("case_number,status,resolution,resolved_at")
         .eq("conversation_id", conversation.id).eq("restaurant_id", restaurantId())
         .order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (support.error && !["PGRST205", "42P01"].includes(support.error.code)) throw support.error;
       const supportCase = support.data ?? null;
-      if (record.action === "status") return NextResponse.json({ order, supportCase }, { headers: privateHeaders });
+      const latest = order ? { ...order, refunded_at: refund?.data?.refunded_at ?? null } : null;
+      if (record.action === "status") return NextResponse.json({ order: latest, supportCase }, { headers: privateHeaders });
 
       const { data: messages, error: messageError } = await database.from("agent_messages")
         .select("role, body, choices, created_at")
@@ -81,7 +85,7 @@ export async function POST(req: Request) {
         messages: (messages ?? []).reverse().map(message => ({
           role: message.role === "user" ? "customer" : "agent", text: message.body, choices: message.choices, createdAt: message.created_at,
         })),
-        order,
+        order: latest,
         supportCase,
       }, { headers: privateHeaders });
     }
@@ -96,6 +100,7 @@ export async function POST(req: Request) {
         .eq("restaurant_id", tenant)
         .eq("agent_conversations.channel", "web")
         .eq("customer_ref", customerRef)
+        .eq("order_status", "received")
         .eq("payment_status", "pending_transfer")
         .order("created_at", { ascending: false })
         .limit(1)
@@ -107,7 +112,7 @@ export async function POST(req: Request) {
 
       const result = await database.from("agent_orders")
         .update({ payment_status: "verification_pending", updated_at: new Date().toISOString() })
-        .eq("id", latestOrder.id).eq("restaurant_id", tenant).eq("payment_status", "pending_transfer")
+        .eq("id", latestOrder.id).eq("restaurant_id", tenant).eq("order_status", "received").eq("payment_status", "pending_transfer")
         .select("id").maybeSingle();
       if (result.error) throw result.error;
       if (!result.data) return NextResponse.json({ error: "Order payment status already changed" }, { status: 409 });
@@ -124,7 +129,8 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json(
-      await answerMessage({ channel: "web", customerRef, text })
+      await answerMessage({ channel: "web", customerRef, text,
+        eventId: typeof record.eventId === "string" && /^[\da-f-]{36}$/i.test(record.eventId) ? record.eventId : undefined })
     );
   } catch (err) {
     console.error("Chat API error:", err);

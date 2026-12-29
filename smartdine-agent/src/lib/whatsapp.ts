@@ -44,7 +44,7 @@ export async function sendWhatsApp(to: string, text: string, options: { required
           : text.slice(0, 4000) },
       };
   const response = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(phoneId)}/messages`, {
-    method: "POST",
+    method: "POST", signal: AbortSignal.timeout(15000),
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to, ...content }),
   });

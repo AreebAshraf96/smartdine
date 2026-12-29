@@ -4,12 +4,15 @@ A standalone conversational restaurant assistant for **home kitchens, home baker
 
 > **Project status:** Development prototype. Gemini chat, cart, checkout (Online Transfer / Cash on Delivery), order saving and receipt handling work locally. WhatsApp is not connected yet. **See [STATUS.md](./STATUS.md) for what is done, what is left and the next steps.**
 
+See [the website setup](../README.md), [chat reliability settings](README.md#reliability-setup) and [response time results](STATUS.md#response-time-check). Use **New chat** to test separate conversations.
+
 ## Quick start (Windows PowerShell)
 
 From the SmartDine repository:
 
 ```powershell
-cd C:\Users\hp\SmartDine\smartdine\smartdine-agent
+git switch agent
+cd smartdine-agent
 npm install
 ```
 
@@ -22,11 +25,11 @@ Copy-Item .env.example .env.local
 Edit `smartdine-agent/.env.local` with your **own** credentials:
 
 ```dotenv
-GEMINI_API_KEY=your_google_ai_studio_api_key
+GEMINI_API_KEY=<your-private-value>
 GEMINI_MODEL=gemini-2.5-flash
-SUPABASE_URL=https://your-project-ref.supabase.co
-SUPABASE_SERVICE_ROLE_KEY=your_supabase_secret_key
-AGENT_RESTAURANT_ID=your_agent_restaurant_uuid
+SUPABASE_URL=<your-private-value>
+SUPABASE_SERVICE_ROLE_KEY=<your-private-value>
+AGENT_RESTAURANT_ID=<your-private-value>
 ```
 
 **Note:** The current `agent.ts` uses the `openai` npm package as a compatibility client pointed at Google's Gemini API. It does **not** use an OpenAI API key. Keep the `openai` package installed. If `.env.example` still contains `OPENAI_API_KEY`, follow the Gemini values above and update the example when convenient.
@@ -47,7 +50,7 @@ Choose an **active** restaurant row, and set its UUID as `AGENT_RESTAURANT_ID`. 
 
 ### Database setup
 
-Run the files from `001_agent.sql` through [`010_ai_usage_limits.sql`](sql/010_ai_usage_limits.sql) in numeric order in the development Supabase SQL Editor, skipping any already applied. See the [database status](STATUS.md#database-migrations-sql-run-in-supabase-sql-editor-in-order) for details. Configure an agent restaurant and menu before testing. Follow the [restaurant linking instructions](STATUS.md#whatsapp-orders-in-the-smartdine-staff-dashboard) to enable the shared staff workflows.
+Run the files from `001_agent.sql` through [019](sql/019_chat_alerts_and_cancellations.sql) in numeric order in the development Supabase SQL Editor, skipping any already applied. See the [database status](STATUS.md#database-migrations-sql-run-in-supabase-sql-editor-in-order) for details. Configure an agent restaurant and menu before testing. Follow the [restaurant linking instructions](STATUS.md#whatsapp-orders-in-the-smartdine-staff-dashboard) to enable the shared staff workflows.
 
 
 Check that the restaurant and menu were created:
@@ -151,7 +154,7 @@ WhatsApp Cloud API requires a Meta app, business number, and verification/signin
 - Improve natural order editing and handling of custom dish instructions.
 - Test case alerts, customer updates and retries on a Meta test number.
 - Verify bank transfer and cash-on-delivery flows end to end.
-- Add email adapter and connect WhatsApp Cloud API.
+- Add email support and verify the WhatsApp Cloud API integration on a Meta test number.
 - Add per-business onboarding, channel mapping, deployment, logging and automated tests.
 
 ## Security and privacy

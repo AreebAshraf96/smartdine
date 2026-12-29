@@ -18,7 +18,7 @@ type Receipt = {
   total_amount: number;
   paid_at: string;
   expires_at: string;
-  items: { name: string; quantity: number; unit_price: number }[];
+  items: { name: string; quantity: number; unit_price: number; special_instructions?: string }[];
 };
 
 type ReceiptPage = { receipts: Receipt[]; hasMore: boolean };
@@ -86,7 +86,7 @@ export default function StaffReceipts() {
               view === "test" ? "Test receipt" : "Payment receipt",
               `${method} · Paid ${paidAt}`,
               "",
-              ...receipt.items.map(item => `${item.quantity} × ${item.name}  ${money.format(item.quantity * item.unit_price)}`),
+              ...receipt.items.map(item => `${item.quantity} × ${item.name}${item.special_instructions ? ` (${item.special_instructions})` : ""}  ${money.format(item.quantity * item.unit_price)}`),
               "",
               `Subtotal ${money.format(receipt.subtotal)}`,
               ...(deliveryFee ? [`Delivery ${money.format(deliveryFee)}`] : []),
@@ -108,7 +108,7 @@ export default function StaffReceipts() {
               <p>{method} · Paid {paidAt}</p>
               <ul className="space-y-1">
                 {receipt.items.map((item, index) => <li key={index} className="flex justify-between gap-4">
-                  <span>{item.quantity} × {item.name}</span>
+                  <span>{item.quantity} × {item.name}{item.special_instructions && <small className="block">{item.special_instructions}</small>}</span>
                   <span>{money.format(item.quantity * item.unit_price)}</span>
                 </li>)}
               </ul>

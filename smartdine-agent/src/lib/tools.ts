@@ -3,6 +3,7 @@ import "server-only";
 import type OpenAI from "openai";
 
 import {
+  type MenuItem,
   roundMoney,
   MAX_UNITS_PER_ITEM,
   MAX_UNITS_PER_ORDER,
@@ -16,11 +17,13 @@ import {
 import { db } from "./db";
 import { openSupportCase } from "./supportCases";
 import { menuOptions, resolveOptions } from "./menuOptions";
+import { looksLikeAddress } from "./address";
 import { placeOrder, type PlaceOrderFailure, type PlacedOrder } from "./orders";
 import type { Restaurant } from "./restaurant";
 import type { Channel, Draft, Fulfillment, PaymentMethod } from "@/types";
 
 export type ToolContext = {
+  menu?: Awaited<ReturnType<typeof availableMenu>>;
   restaurant: Restaurant;
   conversationId: string;
   customerRef: string;
@@ -198,25 +201,39 @@ const ON_HOLD_ERROR = {
 // Handlers
 // ---------------------------------------------------------------------------
 
-const getMenu: ToolHandler = async (_args, { restaurant }) => {
-  const { data, error } = await db()
-    .from("agent_menu_items")
-    .select("id, name, description, price, is_available")
-    .eq("restaurant_id", restaurant.id)
-    .eq("is_available", true)
-    .order("name")
-    .limit(100);
-
-  if (error) {
-    throw new Error(`Menu lookup failed: ${error.message}`);
+export async function availableMenu(tenant: string) {
+  const query = () => db().from("agent_menu_items");
+  const { data, error } = await query()
+    .select("id, name, description, price, is_available, options:agent_menu_item_options(id,menu_item_id,label,kind,price)")
+    .eq("restaurant_id", tenant).eq("is_available", true)
+    .order("name").limit(100);
+  if (error && !["PGRST200", "PGRST205", "42P01"].includes(error.code)) {
+    throw new Error("Menu lookup failed: " + error.message);
   }
 
-  const offered = await menuOptions((data ?? []).map(item => item.id));
+  // Older installations may not have the options relationship in PostgREST.
+  let rows = data ?? [];
+  if (error) {
+    const plain = await query().select("id, name, description, price, is_available")
+      .eq("restaurant_id", tenant).eq("is_available", true)
+      .order("name").limit(100);
+    if (plain.error) throw plain.error;
+    const offered = await menuOptions((plain.data ?? []).map(item => item.id));
+    rows = (plain.data ?? []).map(item => ({
+      ...item, options: offered.filter(option => option.menu_item_id === item.id),
+    }));
+  }
   return {
-    items: (data ?? []).map(item => ({ ...item, options: offered.filter(option => option.menu_item_id === item.id) })),
+    items: rows.map(item => ({
+      ...item,
+      price: Number(item.price),
+      options: item.options.map(option => ({ ...option, price: Number(option.price) })),
+    })),
     note: "These are the available items. Use the returned IDs when adding to the draft cart.",
   };
-};
+}
+
+const getMenu: ToolHandler = async (_args, ctx) => ctx.menu ?? availableMenu(ctx.restaurant.id);
 
 const getCart: ToolHandler = async (_args, { conversationId }) => {
   const draft = await getDraft(conversationId);
@@ -261,20 +278,27 @@ const addItem: ToolHandler = async (args, { restaurant, conversationId }) => {
   }
 
   const draft = await getDraft(conversationId);
-  if (draft.status === "on_hold") return ON_HOLD_ERROR;
-
   const menuItem = await lookupMenuItem(restaurant.id, id);
   if (!menuItem) {
     return {
       error: `Menu item "${id}" not found. Please check available menu items with get_menu.`,
     };
   }
+  return appendDraftLine(conversationId, draft, menuItem, quantity, args.options);
+};
+
+export async function appendDraftLine(
+  conversationId: string, draft: Draft, menuItem: MenuItem, quantity: number,
+  labels: unknown, offered?: Awaited<ReturnType<typeof menuOptions>>,
+) {
+  if (draft.status === "on_hold") return ON_HOLD_ERROR;
+
   if (!menuItem.is_available) {
     return { error: "This item is currently unavailable." };
   }
 
   const existing = draft.items.find((item) => item.menu_item_id === menuItem.id);
-  const selected = args.options === undefined && existing ? existing.options ?? [] : await resolveOptions(menuItem.id, args.options ?? []);
+  const selected = labels === undefined && existing ? existing.options ?? [] : await resolveOptions(menuItem.id, labels ?? [], offered);
   if (!selected) return { error: "These customisations are unavailable or conflict. Check the menu and ask what the customer wants." };
   if (existing && JSON.stringify(existing.options ?? []) !== JSON.stringify(selected)) {
     return { error: "This dish already has a different configuration. Ask before applying the same choices to all portions." };
@@ -305,7 +329,7 @@ const addItem: ToolHandler = async (args, { restaurant, conversationId }) => {
 
   await saveDraft(conversationId, draft);
   return cartSnapshot(draft, "Item added to the draft order.");
-};
+}
 
 const updateQuantity: ToolHandler = async (args, { restaurant, conversationId }) => {
   const id = optionalString(args.menu_item_id);
@@ -411,7 +435,7 @@ const createOrder: ToolHandler = async (args, ctx) => {
   const deliveryAddress = isPickup
     ? ctx.restaurant.chat.location ?? "Collect at the restaurant"
     : optionalString(args.delivery_address);
-  if (!deliveryAddress) {
+  if (!deliveryAddress || (!isPickup && !looksLikeAddress(deliveryAddress))) {
     return { success: false, error: "Delivery address is required to place an order." };
   }
 

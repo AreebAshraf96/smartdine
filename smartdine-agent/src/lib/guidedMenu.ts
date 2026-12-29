@@ -2,7 +2,7 @@ import "server-only";
 
 import { answerShortcut, classifyMessage } from "./aiUsage";
 import { checkoutGuide } from "./checkoutGuide";
-import { db } from "./db";
+import { activeTurn } from "./turn";
 import type { Restaurant } from "./restaurant";
 import type { ToolContext } from "./tools";
 import type { ChatChoice } from "@/types";
@@ -73,9 +73,7 @@ export async function guidedReply(
   }
   if (selected) {
     const mode = selected.id === pickup.id ? "pickup" : "delivery";
-    const { error } = await db().from("agent_conversations")
-      .update({ fulfillment: mode }).eq("id", conversationId).eq("restaurant_id", restaurant.id);
-    if (error) throw error;
+    activeTurn().fulfillment = mode;
     const result = await checkoutGuide(ctx, { step: "menu", mode }, "flow:menu");
     return result && { ...result, customerText: selected.title };
   }

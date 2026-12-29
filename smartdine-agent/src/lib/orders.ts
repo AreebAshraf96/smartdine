@@ -4,7 +4,7 @@ import { cartSubtotal, getDraft, lookupMenuItem, roundMoney, saveDraft } from ".
 import { db } from "./db";
 import { resolveOptions } from "./menuOptions";
 import type { BankDetails, Restaurant } from "./restaurant";
-import { sendWhatsApp } from "./whatsapp";
+import { activeTurn } from "./turn";
 import type { Channel, DraftLine, Fulfillment, PaymentMethod, PaymentStatus } from "@/types";
 
 export type PlaceOrderInput = {
@@ -49,12 +49,9 @@ const INITIAL_PAYMENT_STATUS: Record<PaymentMethod, PaymentStatus> = {
 };
 
 /**
- * Turns the conversation's draft cart into a persisted order.
+ * Stages the conversation's draft cart into a persisted order.
  *
- * The draft is cleared only after the order row has been saved. If the save
- * fails, the cart is left untouched and the caller is told the order was not
- * placed, so a customer is never given an order number (or asked to pay) for
- * an order that does not exist.
+ * The turn transaction inserts the order and clears the draft alongside the final reply.
  */
 export async function placeOrder(
   input: PlaceOrderInput
@@ -101,45 +98,18 @@ export async function placeOrder(
   }
   const customerPhone = input.customerPhone ?? input.customerRef;
 
-  const database = db();
-  const confirmation = input.confirmation;
-  const { data, error } = confirmation ? await database.rpc("place_agent_guided_order", {
-    target_conversation: conversationId, tenant: restaurant.id, confirmation: confirmation.id,
-    expected_items: draft.items, address: input.deliveryAddress, mode: input.fulfillment, payment: paymentMethod,
-    food_total: subtotal, delivery: deliveryFee,
-  }).then(result => ({
-    data: typeof result.data === "number" ? { order_number: result.data } : null, error: result.error,
-  })) : await database
-    .from("agent_orders")
-    .insert({
-      restaurant_id: restaurant.id,
-      conversation_id: conversationId,
-      customer_ref: input.customerRef,
-      customer_name: input.customerName,
-      customer_phone: customerPhone,
-      delivery_address: input.deliveryAddress,
-      fulfillment: input.fulfillment,
-      items: draft.items,
-      subtotal,
-      delivery_fee: deliveryFee,
-      total_amount: totalAmount,
-      payment_method: paymentMethod,
-      payment_status: INITIAL_PAYMENT_STATUS[paymentMethod],
-      order_status: "received",
-    })
-    .select("order_number")
-    .single();
-
-  if (error || typeof data?.order_number !== "number") {
-    console.error("Order insert failed; cart kept intact", {
-      conversationId,
-      error: error?.message ?? "no order_number returned",
-    });
-    return { ok: false, reason: "save_failed" };
-  }
-
+  const turn = activeTurn();
+  if (turn.order) throw new Error("Only one order can be placed per turn");
+  const { data: orderNumber, error } = await db().rpc("reserve_chat_order_number");
+  if (error || typeof orderNumber !== "number") throw new Error("Order number reservation failed");
+  turn.order = {
+    order_number: orderNumber, customer_name: input.customerName, customer_phone: customerPhone,
+    delivery_address: input.deliveryAddress, fulfillment: input.fulfillment, items: draft.items,
+    subtotal, delivery_fee: deliveryFee, total_amount: totalAmount, payment_method: paymentMethod,
+    payment_status: INITIAL_PAYMENT_STATUS[paymentMethod], confirmation: input.confirmation?.id,
+  };
   const order: PlacedOrder = {
-    orderNumber: data.order_number,
+    orderNumber,
     paymentMethod,
     items: draft.items,
     subtotal,
@@ -150,64 +120,6 @@ export async function placeOrder(
     bankDetails: paymentMethod === "online_transfer" ? restaurant.bankDetails : null,
   };
 
-  // The order is now real. A failure to clear the cart must not be reported
-  // as a failed order, or the customer could place it a second time.
-  try {
-    if (!confirmation) await saveDraft(conversationId, { items: [], status: "draft" });
-  } catch (err) {
-    console.error(
-      `Order #${order.orderNumber} saved but its draft could not be cleared`,
-      err
-    );
-  }
-
-  if (paymentMethod === "cod" && input.channel !== "web") {
-    await notifyManagerOfCodOrder(restaurant, order, input.customerName, customerPhone);
-  }
-
+  await saveDraft(conversationId, { items: [], status: "draft" });
   return { ok: true, order };
-}
-
-async function notifyManagerOfCodOrder(
-  restaurant: Restaurant,
-  order: PlacedOrder,
-  customerName: string | null,
-  customerPhone: string
-) {
-  if (!restaurant.managerPhone) {
-    console.error(
-      `COD order #${order.orderNumber} placed but restaurant ${restaurant.id} has no manager_phone to alert`
-    );
-    return;
-  }
-
-  const { currency } = restaurant;
-  const customer = customerName ? `${customerName} (${customerPhone})` : customerPhone;
-  const itemLines = order.items
-    .map(
-      (item) =>
-        `• ${item.quantity}x ${item.name} (${currency} ${roundMoney(item.unit_price * item.quantity)})`
-    )
-    .join("\n");
-
-  const message = [
-    `🛵 *NEW COD ORDER (#${order.orderNumber})*`,
-    "",
-    `*Customer:* ${customer}`,
-    `*${order.fulfillment === "pickup" ? "Collection" : "Address"}:* ${order.deliveryAddress}`,
-    "*Items:*",
-    itemLines,
-    "",
-    `*Subtotal:* ${currency} ${order.subtotal}`,
-    `*Delivery Fee:* ${currency} ${order.deliveryFee}`,
-    `*Total to Collect:* ${currency} ${order.totalAmount}`,
-    "",
-    order.fulfillment === "pickup" ? "Please prepare the order for collection." : "Please start preparing the food and assign a rider!",
-  ].join("\n");
-
-  try {
-    await sendWhatsApp(restaurant.managerPhone, message);
-  } catch (err) {
-    console.error(`Failed to alert manager about COD order #${order.orderNumber}`, err);
-  }
 }

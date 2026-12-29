@@ -95,7 +95,9 @@ export default function StaffOrderExceptions() {
       const money = order.payment ? new Intl.NumberFormat(undefined, { style: "currency", currency: order.payment.currency }) : null;
       const paid = order.payment?.status === "paid" || (order.payment?.method === "bank_transfer" && order.payment.status === "verified");
       const chat = order.source !== "qr";
-      const canCancel = !chat && ["pending_approval", "received", "preparing", "ready"].includes(order.status) && (!paid || !!order.refund);
+      const canCancel = chat
+        ? ["received", "preparing"].includes(order.status) && ["cod_pending", "pending_transfer"].includes(order.payment?.status ?? "")
+        : ["pending_approval", "received", "preparing", "ready"].includes(order.status) && (!paid || !!order.refund);
       const source = order.source === "web" ? "Browser demo" : order.source === "whatsapp" ? "WhatsApp" : "QR order";
       const method = order.payment?.method === "bank_transfer" ? "Bank transfer" : order.payment?.method === "pay_waiter" ? "Cash" : "Card";
       return <article className="space-y-2 rounded-lg border bg-white p-4" key={order.id}>
@@ -103,6 +105,7 @@ export default function StaffOrderExceptions() {
         <p className="break-all text-xs">{order.id}</p>
         <p className="text-sm">{new Date(order.created_at).toLocaleString()} · {order.status.replaceAll("_", " ")}{order.payment && money ? ` · ${money.format(order.payment.total_amount)} · ${method} ${order.payment.status.replaceAll("_", " ")}` : ""}</p>
         {order.items?.length ? <p className="text-sm">{order.items.map(item => `${item.quantity} × ${item.name}`).join(", ")}</p> : null}
+        {chat && order.payment?.status === "verification_pending" && <p className="text-sm">Review the transfer in Payments before cancelling.</p>}
         {chat && paid && !order.refund && <p className="text-sm text-gray-600">{order.status === "dispatched"
           ? "The order is in transit. Confirm the handover to enable a refund."
           : order.source === "web" ? "This refund is simulated."

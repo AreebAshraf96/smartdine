@@ -1,4 +1,5 @@
 import "server-only";
+import { activeTurn } from "./turn";
 
 import { db } from "./db";
 import type { Draft, DraftLine } from "@/types";
@@ -32,6 +33,8 @@ export function cartQuantity(items: DraftLine[]): number {
 }
 
 export async function getDraft(conversationId: string): Promise<Draft> {
+  const pending = activeTurn().draft;
+  if (pending) return structuredClone(pending);
   const { data, error } = await db()
     .from("agent_drafts")
     .select("items, status")
@@ -49,18 +52,8 @@ export async function getDraft(conversationId: string): Promise<Draft> {
 }
 
 export async function saveDraft(conversationId: string, draft: Draft) {
-  const { error } = await db()
-    .from("agent_drafts")
-    .upsert({
-      conversation_id: conversationId,
-      items: draft.items,
-      status: draft.status,
-      updated_at: new Date().toISOString(),
-    });
-
-  if (error) {
-    throw new Error(`Draft update failed: ${error.message}`);
-  }
+  if (!conversationId) throw new Error("Draft requires a conversation");
+  activeTurn().draft = structuredClone(draft);
 }
 
 /**

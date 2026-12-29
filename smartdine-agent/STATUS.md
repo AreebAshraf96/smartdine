@@ -1,21 +1,28 @@
 # SmartDine WhatsApp AI Agent — Status
 
-**Last updated:** 2026-12-10 · **Branch:** `feature/standalone-ai-agent` · **App:** `smartdine-agent/` (Next.js, port 3001)
+**Last updated:** 2026-12-30 · **Branch:** `agent` · **App:** `smartdine-agent/` (Next.js, port 3001)
 
 - The browser chat places order and case updates alongside chat messages using their saved timestamps. Order milestones share the order's last update time.
 
 - Local hardening adds migration `005_private_receipts_and_inbound_replies.sql` (applied to development), private screenshots with one-hour manager links, restaurant and channel checks, and reply reuse after a failed customer send. Unsupported message types now receive a text prompt.
-- A crash during Gemini tool execution or before saving the reply can still repeat side effects. Receipt alert failures now trigger a retry. The manager queue is active in development. The browser demo was verified after payment approval and a page refresh, and order updates appear automatically in chat. Durable COD alerts and a live WhatsApp test remain pending.
+- SQL 018 queues turns by conversation. Draft edits, checkout, history and cached replies commit together. SQL 019 adds a durable notification queue and staff cancellation of unpaid orders. Live Meta testing is pending.
+- Local browser and Supabase checks covered the guided menu, customization, removal, address questions and confirmation, duplicate COD checkout, simulated bank transfer, payment breakdown, cancellation tracking, rapid typing, and New chat after a simulated handoff. Isolated SQL checks covered linked-staff approval, rejection, unpaid cancellation, refund confirmation and replay prevention. Live WhatsApp was excluded.
 
 This is the single source of truth for what is done, what is left, and what to do next on the AI agent. Older status notes in `README.md` and `SmartDine_Agent_README.md` are out of date where they disagree with this file. **Update this file whenever you finish or start a piece of work.**
 
 ---
 
+## Response time check
+
+Three browser customers sent separate direct menu requests concurrently. Replies took 1.72, 1.48 and 1.66 seconds. Across three more batches of three concurrent API requests, the median was 1.72 seconds and the range was 1.38 to 3.10 seconds. Each cart kept its own items. Repeating a turn preserved the quantity, and asking for a price left the cart alone.
+
+Common menu requests now bypass Gemini. Ambiguous messages still depend on model availability and rate limits. These measurements cover local chat and exclude Meta delivery time. Run the [regression checks](../README.md#local-regression-checks) from the repository root.
+
 ## 1. What this is
 
 A WhatsApp ordering assistant for home kitchens and small food businesses. A customer chats on WhatsApp; the agent (Google Gemini) shows the menu, builds a cart, takes the delivery address and payment choice, saves the order, and alerts the restaurant manager on WhatsApp.
 
-The agent runs as a separate Next.js app in the same checkout on `feature/standalone-ai-agent`. Both apps share Supabase. A restaurant link connects WhatsApp orders, payments, reports, staff receipts, and support cases to the main staff dashboard.
+The agent runs as a separate Next.js app in the same checkout on `agent`. Both apps share Supabase. A restaurant link connects WhatsApp orders, payments, reports, staff receipts, and support cases to the main staff dashboard.
 
 The step-by-step menu supports buttons and numbered replies, quantities, paid extras, ingredient removals, cart cancellation, and explicit checkout review. Apply SQL 017 to activate it. Live Meta testing, a menu PDF, and live card payment setup are still pending.
 
@@ -57,7 +64,9 @@ The step-by-step menu supports buttons and numbered replies, quantities, paid ex
 | `014_staff_chat_order_fulfillment.sql` | Approved chat orders, order history, and dispatch/delivery in SmartDine’s Orders tab | Confirmed in development |
 | `015_staff_dashboard_unread.sql` | Restaurant-scoped unread activity counts across staff dashboard tabs | Confirmed in development |
 | `016_staff_chat_refunds.sql` | Simulated browser refunds and records for confirmed manual WhatsApp refunds | Demo Order #5 refund confirmed in development |
-| `017_step_by_step_checkout.sql` | Persisted guided ordering, cart review and duplicate-safe checkout | The guided flow and duplicate confirmation passed isolated tests. Pending in development Supabase. |
+| `017_step_by_step_checkout.sql` | Guided ordering, cart review and checkout confirmation | Confirmed in development |
+| `018_reliable_chat_turns.sql` | Per-message replay, atomic checkout, staged drafts and shared model scheduling | Applied in development. Duplicate event replay and rapid messages passed against Supabase. |
+| `019_chat_alerts_and_cancellations.sql` | COD, cancellation and refund notifications, bank transfer details and unpaid cancellation | Applied in development. Pending transfer details verified in Supabase. Alert retries and cancellation tested in isolation. |
 
 ---
 
@@ -65,7 +74,7 @@ The step-by-step menu supports buttons and numbered replies, quantities, paid ex
 
 **Blocking real customers**
 1. **WhatsApp is not connected and has never been tested live.** No Meta app credentials, no public HTTPS URL. Meta credentials and a public webhook are required for the live run.
-2. **COD manager alerts are only logged** until WhatsApp credentials exist, so the restaurant would not hear about COD orders.
+2. Configure manager_phone and the Meta sending credentials. Keep an agent Node process running for alert retries. Test delivery and customer notifications before rollout.
 3. **Verify receipt privacy on a live Meta test number.** Migration 005 is applied. Existing restaurant rows and previously public links still need review.
 4. **Verify WhatsApp progress notifications.** The browser manager queue works in development. Test customer messages for payment approval, dispatch and delivery on WhatsApp.
 5. Review existing restaurant rows for inherited payment defaults before taking orders. Migration 005 preserves configured values.
@@ -73,12 +82,12 @@ The step-by-step menu supports buttons and numbered replies, quantities, paid ex
 **Important**
 6. Voice notes, locations and other unsupported messages receive a request to type the message; native handling is still pending.
 7. Support cases can be claimed and resolved from the staff dashboard. Live WhatsApp alerts and outcome delivery still need testing.
-8. If Gemini fails *midway* through a turn (after a tool changed the cart), a retry can repeat that tool call. Rare; full turn-level idempotency is not built.
-9. The webhook does all the work before responding (a turn takes ~6–17 s). Fine locally; check the host's function time limit before deploying, or move processing to a background job.
+8. SQL 018 and 019 were checked against development Supabase. Free-text turns now get the menu on the first call. Transient failures retry the failing model request. A request for different options on individual portions of the same dish needs clarification because all portions share one cart line.
+9. Local speed check: three separate Chrome sessions sent a typed cart addition, a two-dish price question and a sandwich with a removal simultaneously. Replies appeared in 1.72, 1.48 and 1.66 seconds. Three parallel API runs with fresh customer IDs finished in 1.38–3.10 seconds per request (median 1.72 across nine requests). These requests read the current menu directly. Menu recommendations and factual questions also have direct paths. Unrecognised or complex requests still use the paced Gemini queue and can be much slower. A local development run with three model-dependent questions took up to 41.63 seconds before adding the dish and pickup shortcuts. WhatsApp and production load remain untested.
 10. Not deployed anywhere.
 
 **Housekeeping**
-11. No automated tests in the repo (the tests above ran from a scratch harness) and no CI or ESLint for the agent.
+11. Run the regression checks from the parent repository (see the root README). CI remains pending.
 12. Single restaurant only (`AGENT_RESTAURANT_ID`). Multi-restaurant needs mapping from the WhatsApp business number to a restaurant.
 13. `README.md` and `SmartDine_Agent_README.md` overlap and are partly stale; merge into one.
 14. Next.js warns about multiple lockfiles (agent + root); set `turbopack.root` in an agent `next.config.ts`.
@@ -167,4 +176,4 @@ Apply [`009_support_cases.sql`](sql/009_support_cases.sql) after 008, then sign 
 
 ## AI usage controls
 
-Apply [`010_ai_usage_limits.sql`](sql/010_ai_usage_limits.sql) after 009. Greetings, menu, tracking and support shortcuts use no Gemini calls. An AI-assisted turn has a three-second per-chat cooldown and each chat can start up to 60 AI-assisted turns per UTC day. Three recognised off-topic requests within ten minutes pause AI for fifteen minutes. Each Gemini request, including tool follow-ups, uses one unit from the restaurant’s monthly allowance, default 3,000 calls per UTC calendar month. Change `agent_restaurants.ai_monthly_call_limit` for that restaurant in Supabase. Basic shortcuts remain available if the allowance runs out. These limits count calls. Gemini bills by token usage. TypeScript, isolated PostgreSQL tests and mocked model-call checks passed. Live WhatsApp verification remains pending.
+Apply [`010_ai_usage_limits.sql`](sql/010_ai_usage_limits.sql) after 009. Greetings, menu, tracking and support shortcuts use no Gemini calls. SQL 018 replaces the three-second cooldown with an ordered per-chat queue. The project shares a configurable Gemini request schedule. The default is 10 calls per minute. Each chat can start up to 60 AI-assisted turns per UTC day. Three recognised off-topic requests within ten minutes pause AI for fifteen minutes. Each Gemini request, including tool follow-ups, uses one unit from the restaurant’s monthly allowance, default 3,000 calls per UTC calendar month. Change `agent_restaurants.ai_monthly_call_limit` for that restaurant in Supabase. Basic shortcuts remain available if the allowance runs out. These limits count calls. Gemini bills by token usage. TypeScript, isolated PostgreSQL tests and mocked model-call checks passed. Live WhatsApp verification remains pending.

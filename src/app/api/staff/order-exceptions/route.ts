@@ -116,7 +116,23 @@ export async function POST(request: Request) {
 
     const db = getSupabaseAdmin();
     if (chat === true) {
-      if (action !== "refund") return reply({ error: "Use the chat order workflow to manage fulfillment." }, 400);
+      if (action === "cancel") {
+        const current = await db.from("agent_orders").select("id,restaurant_id")
+          .eq("id", orderId).maybeSingle();
+        if (current.error) throw current.error;
+        if (!current.data) return reply({ error: "Chat order not found." }, 404);
+        const link = await db.from("agent_staff_restaurant_links").select("restaurant_id")
+          .eq("agent_restaurant_id", current.data.restaurant_id)
+          .in("restaurant_id", auth.memberships.map(member => member.restaurant_id)).maybeSingle();
+        if (link.error) throw link.error;
+        if (!link.data) return reply({ error: "Chat order not found." }, 404);
+        const updated = await db.rpc("agent_update_managed_order", {
+          tenant_id: current.data.restaurant_id, manager_id: auth.userId, target_order: orderId, action,
+        }).maybeSingle();
+        if (updated.error) throw updated.error;
+        if (!updated.data) return reply({ error: "Order already changed. Only unpaid orders before dispatch can be cancelled. Review pending screenshots first." }, 409);
+        return reply({ success: true });
+      }
       if (typeof reason !== "string" || !reason.trim() || reason.trim().length > 200) {
         return reply({ error: "Enter a refund reason (up to 200 characters)" }, 400);
       }

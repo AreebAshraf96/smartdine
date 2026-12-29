@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { connection, NextResponse } from "next/server";
 import { authenticateStaff } from "@/lib/staffAuth";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { activitySections, type ActivityReadTimes } from "@/lib/staffActivitySections";
@@ -6,6 +6,7 @@ import { activitySections, type ActivityReadTimes } from "@/lib/staffActivitySec
 const headers = { "Cache-Control": "private, no-store" };
 
 export async function GET(request: Request) {
+  await connection();
   try {
     const auth = await authenticateStaff(request);
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status, headers });
