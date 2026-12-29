@@ -4,7 +4,7 @@
 
 This is the single source of truth for what is done, what is left, and what to do next on the QR ordering app. **Update it whenever you finish or start a piece of work.** Setup and usage details live in [README.md](README.md).
 
-> The QR website includes the staff dashboard. Install the [agent branch](https://github.com/AreebAshraf96/smartdine/tree/agent) separately for chat ordering and linked staff operations.
+> The QR website includes the staff dashboard. Install the [agent branch](https://github.com/AreebAshraf96/smartdine/tree/feature/standalone-ai-agent) separately for chat ordering and linked staff operations.
 
 ---
 
@@ -16,7 +16,7 @@ Both apps passed production builds. An isolated restaurant covered cash approval
 
 Apply [the extra pricing and QR receipt update](supabase/migrations/202612110001_extra_prices_and_receipts.sql) after the QR menu options and seven-day receipts updates. Staff can edit extra prices under Manage Menu. QR receipts include the selected customizations and their checkout prices for new orders. Active older receipts can recover labels from matching stored order lines.
 
-Agent updates [018](https://github.com/AreebAshraf96/smartdine/blob/agent/smartdine-agent/sql/018_reliable_chat_turns.sql) and [019](https://github.com/AreebAshraf96/smartdine/blob/agent/smartdine-agent/sql/019_chat_alerts_and_cancellations.sql) enable queued chat, payment detail cards, owner and manager cancellation of unpaid chat orders, and retryable notifications. Staff should review submitted bank screenshots before cancellation.
+Agent updates [018](https://github.com/AreebAshraf96/smartdine/blob/feature/standalone-ai-agent/smartdine-agent/sql/018_reliable_chat_turns.sql) and [019](https://github.com/AreebAshraf96/smartdine/blob/feature/standalone-ai-agent/smartdine-agent/sql/019_chat_alerts_and_cancellations.sql) enable queued chat, payment detail cards, owner and manager cancellation of unpaid chat orders, and retryable notifications. Staff should review submitted bank screenshots before cancellation.
 
 ## 1. What this is
 
@@ -164,4 +164,4 @@ npm run build               # production build
 
 The storefront has responsive menu cards, demo dish photos and descriptions, and a consistent SmartDine palette. Apply `202612090001_menu_item_options.sql` to enable priced extras and free ingredient removals. The server verifies options and calculates the price for every selected portion.
 
-The AI branch connects chat orders to staff payment review, fulfillment, history, analytics, receipts, refunds, and support cases. Follow the [agent setup and database checklist](https://github.com/AreebAshraf96/smartdine/blob/agent/smartdine-agent/STATUS.md). The browser demo and QR site can run locally. Live WhatsApp, live card payments, and a production deployment are pending.
+The AI branch connects chat orders to staff payment review, fulfillment, history, analytics, receipts, refunds, and support cases. Follow the [agent setup and database checklist](https://github.com/AreebAshraf96/smartdine/blob/feature/standalone-ai-agent/smartdine-agent/STATUS.md). The browser demo and QR site can run locally. Live WhatsApp, live card payments, and a production deployment are pending.

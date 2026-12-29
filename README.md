@@ -6,7 +6,7 @@ QR-based restaurant ordering with customer checkout, an owner dashboard, and man
 
 ## Choose a branch
 
-- [agent](https://github.com/AreebAshraf96/smartdine/tree/agent) includes the QR website and shared staff dashboard on port 3000, plus the chatbot and WhatsApp webhook on port 3001.
+- [feature/standalone-ai-agent](https://github.com/AreebAshraf96/smartdine/tree/feature/standalone-ai-agent) includes the QR website and shared staff dashboard on port 3000, plus the chatbot and WhatsApp webhook on port 3001.
 - [main](https://github.com/AreebAshraf96/smartdine/tree/main) runs the QR website and staff dashboard on port 3000. Choose this for a website-only checkout. Linked chat workflows require the agent database setup.
 
 ## Project status
@@ -89,7 +89,7 @@ The five QR UUIDs are **demo data**. They work only if the corresponding `restau
 
 ## Run the AI branch
 
-This checkout runs the website on port 3000. For the optional chat links below, start the [agent app](https://github.com/AreebAshraf96/smartdine/blob/agent/smartdine-agent/README.md) from a separate checkout on port 3001 and configure its restaurant link to the same Supabase project.
+This checkout runs the website on port 3000. For the optional chat links below, start the [agent app](https://github.com/AreebAshraf96/smartdine/blob/feature/standalone-ai-agent/smartdine-agent/README.md) from a separate checkout on port 3001 and configure its restaurant link to the same Supabase project.
 
 ### Where the workflows open
 
@@ -108,7 +108,7 @@ This checkout runs the website on port 3000. For the optional chat links below, 
 
 ## Payment and order reliability
 
-After SQL 017, run [018 reliable chat turns](https://github.com/AreebAshraf96/smartdine/blob/agent/smartdine-agent/sql/018_reliable_chat_turns.sql), [019 alerts and cancellations](https://github.com/AreebAshraf96/smartdine/blob/agent/smartdine-agent/sql/019_chat_alerts_and_cancellations.sql), and [QR extras and receipt details](supabase/migrations/202612110001_extra_prices_and_receipts.sql). Restart the two apps after these updates. The [agent setup](https://github.com/AreebAshraf96/smartdine/blob/agent/smartdine-agent/README.md#reliability-setup) covers Gemini pacing and WhatsApp retries.
+After SQL 017, run [018 reliable chat turns](https://github.com/AreebAshraf96/smartdine/blob/feature/standalone-ai-agent/smartdine-agent/sql/018_reliable_chat_turns.sql), [019 alerts and cancellations](https://github.com/AreebAshraf96/smartdine/blob/feature/standalone-ai-agent/smartdine-agent/sql/019_chat_alerts_and_cancellations.sql), and [QR extras and receipt details](supabase/migrations/202612110001_extra_prices_and_receipts.sql). Restart the two apps after these updates. The [agent setup](https://github.com/AreebAshraf96/smartdine/blob/feature/standalone-ai-agent/smartdine-agent/README.md#reliability-setup) covers Gemini pacing and WhatsApp retries.
 
 Open [the manager dashboard](http://localhost:3000/staff/manager) and choose **Manage Menu** to edit extra prices on each QR dish or under **Chat menu extras** for linked chat dishes. **Payments** shows the address, dishes, quantities, customizations and delivery fees. **Refunds & cancellations** accepts a chat order number and offers cancellation for unpaid cash or outstanding transfers before dispatch. Verify or reject a submitted screenshot first.
 
@@ -124,7 +124,7 @@ Apply [the QR menu options SQL](supabase/migrations/202612090001_menu_item_optio
 
 Open [Staff dashboard](http://localhost:3000/staff/manager), sign in as a manager or owner, then choose **Support cases**. Customers can ask for help in the [agent chat](http://localhost:3001/). Complaints, refund requests and human handoffs get a case number. Staff can view the conversation, claim a case and send an outcome. Resolving a case resumes automated chat. Staff handle any actual refund separately.
 
-Use the same Supabase project for both apps. Apply [the agent support-case SQL](https://github.com/AreebAshraf96/smartdine/blob/agent/smartdine-agent/sql/009_support_cases.sql) after [the restaurant link](https://github.com/AreebAshraf96/smartdine/blob/agent/smartdine-agent/STATUS.md#whatsapp-orders-in-the-smartdine-staff-dashboard) and other agent migrations are in place. The agent attempts to alert the configured manager on WhatsApp. To send customer outcomes from the staff dashboard, configure the root app with the same WhatsApp sending settings as the agent. A failed alert does not remove the case from the queue.
+Use the same Supabase project for both apps. Apply [the agent support-case SQL](https://github.com/AreebAshraf96/smartdine/blob/feature/standalone-ai-agent/smartdine-agent/sql/009_support_cases.sql) after [the restaurant link](https://github.com/AreebAshraf96/smartdine/blob/feature/standalone-ai-agent/smartdine-agent/STATUS.md#whatsapp-orders-in-the-smartdine-staff-dashboard) and other agent migrations are in place. The agent attempts to alert the configured manager on WhatsApp. To send customer outcomes from the staff dashboard, configure the root app with the same WhatsApp sending settings as the agent. A failed alert does not remove the case from the queue.
 
 ## Quick test
 
@@ -185,13 +185,13 @@ Apply [the receipts migration](supabase/migrations/202611200001_order_receipts.s
 
 Owners and managers can open **Receipts** directly in their respective staff dashboards for their restaurants. A receipt expires 168 hours after payment confirmation, and the scheduled job deletes expired copies even when the app is offline. Orders and payment records still support operations and reporting.
 
-On the agent branch, apply [the chat sales and receipts update](https://github.com/AreebAshraf96/smartdine/blob/agent/smartdine-agent/sql/012_chat_sales_and_receipts.sql) after the shared staff restaurant link and the receipts archive are in place. Paid WhatsApp orders appear in live analytics and receipts. Browser chat orders, simulated card payments, and Stripe test payments appear under **Test orders**. Bank transfers have their own column in the daily payment register and CSV. The PKR analytics dashboard includes linked PKR chat sales.
+On the agent branch, apply [the chat sales and receipts update](https://github.com/AreebAshraf96/smartdine/blob/feature/standalone-ai-agent/smartdine-agent/sql/012_chat_sales_and_receipts.sql) after the shared staff restaurant link and the receipts archive are in place. Paid WhatsApp orders appear in live analytics and receipts. Browser chat orders, simulated card payments, and Stripe test payments appear under **Test orders**. Bank transfers have their own column in the daily payment register and CSV. The PKR analytics dashboard includes linked PKR chat sales.
 
-Apply [the staff chat payment verification update](https://github.com/AreebAshraf96/smartdine/blob/agent/smartdine-agent/sql/013_staff_chat_payment_verification.sql) to review WhatsApp and simulated browser bank transfers under **Staff → Payments**. WhatsApp notifications from this tab use the sending credentials configured in the main SmartDine app.
+Apply [the staff chat payment verification update](https://github.com/AreebAshraf96/smartdine/blob/feature/standalone-ai-agent/smartdine-agent/sql/013_staff_chat_payment_verification.sql) to review WhatsApp and simulated browser bank transfers under **Staff → Payments**. WhatsApp notifications from this tab use the sending credentials configured in the main SmartDine app.
 
-In **Refunds & cancellations**, enter a chat order number such as `#5` or search by a full order ID. Recent chat and QR orders appear together. Apply [the chat refunds update](https://github.com/AreebAshraf96/smartdine/blob/agent/smartdine-agent/sql/016_staff_chat_refunds.sql) to simulate a full refund for browser demo orders or record a full WhatsApp refund after returning the funds through the original payment method.
+In **Refunds & cancellations**, enter a chat order number such as `#5` or search by a full order ID. Recent chat and QR orders appear together. Apply [the chat refunds update](https://github.com/AreebAshraf96/smartdine/blob/feature/standalone-ai-agent/smartdine-agent/sql/016_staff_chat_refunds.sql) to simulate a full refund for browser demo orders or record a full WhatsApp refund after returning the funds through the original payment method.
 
-Apply [the staff dashboard activity update](https://github.com/AreebAshraf96/smartdine/blob/agent/smartdine-agent/sql/015_staff_dashboard_unread.sql) after the receipts and agent tables are installed. Dashboard badges count new activity from that point forward. Opening a tab clears its badge for that account in the current browser.
+Apply [the staff dashboard activity update](https://github.com/AreebAshraf96/smartdine/blob/feature/standalone-ai-agent/smartdine-agent/sql/015_staff_dashboard_unread.sql) after the receipts and agent tables are installed. Dashboard badges count new activity from that point forward. Opening a tab clears its badge for that account in the current browser.
 
 ## Staff operations
 
